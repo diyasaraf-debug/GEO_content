@@ -1,0 +1,33 @@
+# Database
+data/*.db
+data/*.db-shm
+data/*.db-wal
+
+# Credentials
+*.json
+!Products/*.json
+!package.json
+!package-lock.json
+!UI/package.json
+!UI/package-lock.json
+
+# Node
+node_modules/
+UI/node_modules/
+
+# Outputs / test artifacts
+outputs/
+Reddits/
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+*.egg-info/
+
+# Claude settings (contains API keys)
+.claude/

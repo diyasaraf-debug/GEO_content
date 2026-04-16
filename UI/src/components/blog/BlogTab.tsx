@@ -1,0 +1,452 @@
+import { useState, useEffect, useCallback } from 'react';
+import { ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, RefreshCw, Save, Search, X, Eye, Code2, FileJson } from 'lucide-react';
+import { fetchBlogPosts, fetchBlogPost, approveBlogPost, rejectBlogPost, updateBlogPost, syncBlogTranslations } from '../../lib/api';
+import type { ToastMessage } from '../../types';
+import Toast from '../shared/Toast';
+
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+
+function formatDate(iso: string | null): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+}
+
+const statusColors: Record<string, string> = {
+  pending_review: 'bg-amber-100 text-amber-700',
+  approved: 'bg-emerald-100 text-emerald-700',
+  rejected: 'bg-red-100 text-red-600',
+  published: 'bg-blue-100 text-blue-600',
+};
+
+const brandColors: Record<string, string> = {
+  'Mamaearth': 'text-emerald-700 bg-emerald-50 border-emerald-200',
+  "Dr. Sheth's": 'text-blue-600 bg-blue-50 border-blue-200',
+  'The Derma Co': 'text-violet-600 bg-violet-50 border-violet-200',
+  'Aqualogica': 'text-sky-600 bg-sky-50 border-sky-200',
+  'BBlunt': 'text-amber-700 bg-amber-50 border-amber-200',
+};
+
+const BRANDS = ['Mamaearth', "Dr. Sheth's", 'The Derma Co', 'Aqualogica'];
+
+export default function BlogTab() {
+  const [selectedBlogId, setSelectedBlogId] = useState<number | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const addToast = useCallback((type: 'success' | 'error', message: string) => {
+    const id = Math.random().toString(36).slice(2);
+    setToasts((prev) => [...prev, { id, type, message }]);
+  }, []);
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  return (
+    <div className="max-w-full mx-auto px-6 py-10">
+      {selectedBlogId ? (
+        <DetailView blogId={selectedBlogId} addToast={addToast} onBack={() => setSelectedBlogId(null)} />
+      ) : (
+        <TopicsView addToast={addToast} onSelectBlog={setSelectedBlogId} />
+      )}
+      <Toast toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}
+
+
+// ── Topics List ───────────────────────────────────────────────────────────
+
+function TopicsView({ addToast, onSelectBlog }: {
+  addToast: (t: 'success' | 'error', m: string) => void;
+  onSelectBlog: (id: number) => void;
+}) {
+  const [blogs, setBlogs] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
+  const [filterStatus, setFilterStatus] = useState('');
+  const [filterBrand, setFilterBrand] = useState('');
+  const pageSize = 50;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const d = await fetchBlogPosts({ status: filterStatus || undefined, brand: filterBrand || undefined, limit: pageSize, offset: page * pageSize });
+      setBlogs(d.rows); setTotal(d.total);
+    } catch { addToast('error', 'Failed to load'); }
+    setLoading(false);
+  }, [page, filterStatus, filterBrand, addToast]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setPage(0); }, [filterStatus, filterBrand]);
+  const totalPages = Math.ceil(total / pageSize) || 1;
+
+  const handleStatusChange = async (id: number, s: string) => {
+    if (s === 'rejected' && !window.confirm('Reject this blog?')) return;
+    try {
+      if (s === 'approved') await approveBlogPost(id);
+      else if (s === 'rejected') await rejectBlogPost(id);
+      setBlogs((prev) => prev.map((b) => b.id === id ? { ...b, status: s } : b));
+    } catch (e: any) { addToast('error', e.message); }
+  };
+
+  return (
+    <>
+      <div className="flex items-start justify-between mb-5">
+        <div>
+          <p className="section-label mb-1">Blog Module</p>
+          <h2 className="editorial-heading text-2xl">Topics & Publishing</h2>
+        </div>
+      </div>
+      <div className="flex items-center gap-3 mb-4">
+        <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="text-xs px-2.5 py-1.5 border border-cream-border rounded bg-cream">
+          <option value="">All statuses</option>
+          <option value="pending_review">Pending review</option>
+          <option value="approved">Approved</option>
+          <option value="published">Published</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        <select value={filterBrand} onChange={(e) => setFilterBrand(e.target.value)} className="text-xs px-2.5 py-1.5 border border-cream-border rounded bg-cream">
+          <option value="">All brands</option>
+          {BRANDS.map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+        <span className="text-xs text-editorial-muted">{total} blogs</span>
+        <div className="flex items-center gap-1.5 ml-auto">
+          <button onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0} className="p-1 border border-cream-border rounded text-editorial-muted hover:text-navy disabled:opacity-30"><ChevronLeft size={14} /></button>
+          <span className="text-xs text-editorial-muted w-20 text-center">Page {page + 1} of {totalPages}</span>
+          <button onClick={() => setPage(Math.min(totalPages - 1, page + 1))} disabled={page >= totalPages - 1} className="p-1 border border-cream-border rounded text-editorial-muted hover:text-navy disabled:opacity-30"><ChevronRight size={14} /></button>
+        </div>
+      </div>
+
+      {loading ? <div className="py-16 text-center text-editorial-muted text-sm">Loading...</div>
+      : blogs.length === 0 ? <div className="py-16 text-center text-editorial-muted border border-cream-border rounded text-sm">No blogs yet.</div>
+      : (
+        <div className="border border-cream-border rounded overflow-auto" style={{ maxHeight: 'calc(100vh - 240px)' }}>
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-cream-dark">
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-10">ID</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-24">Brand</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border" style={{ minWidth: 300 }}>Title</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-28">Slug</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-24">Status</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-24">Created</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-cream-border w-20"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {blogs.map((b) => (
+                <tr key={b.id} className={`border-b border-cream-border/60 hover:bg-cream-dark/20 ${b.status === 'rejected' ? 'opacity-40' : ''}`}>
+                  <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50">{b.id}</td>
+                  <td className="px-3 py-2 border-r border-cream-border/50">
+                    <span className={`text-2xs font-medium ${(brandColors[b.brand] || '').split(' ')[0]}`}>{b.brand}</span>
+                  </td>
+                  <td className="px-3 py-2 border-r border-cream-border/50 text-navy font-medium cursor-pointer hover:underline" onClick={() => onSelectBlog(b.id)}>
+                    {b.title_cleaned || b.title_original}
+                  </td>
+                  <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50 truncate" style={{ maxWidth: 120 }}>{b.seo_slug ? `/${b.seo_slug}` : '-'}</td>
+                  <td className="px-3 py-2 border-r border-cream-border/50">
+                    <select value={b.status || 'pending_review'} onChange={(e) => handleStatusChange(b.id, e.target.value)}
+                      className={`text-2xs px-1 py-0.5 rounded border border-cream-border cursor-pointer focus:outline-none ${statusColors[b.status] || 'bg-gray-100'}`}>
+                      <option value="pending_review">pending review</option>
+                      <option value="approved">approved</option>
+                      <option value="rejected">rejected</option>
+                      {b.status === 'published' && <option value="published">published</option>}
+                    </select>
+                  </td>
+                  <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50">{formatDate(b.created_at)}</td>
+                  <td className="px-3 py-2">
+                    <button onClick={() => onSelectBlog(b.id)} className="text-2xs text-rust font-medium hover:underline">View</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+
+// ── Blog Detail View ──────────────────────────────────────────────────────
+
+function DetailView({ blogId, addToast, onBack }: {
+  blogId: number;
+  addToast: (t: 'success' | 'error', m: string) => void;
+  onBack: () => void;
+}) {
+  const [blog, setBlog] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [activeLang, setActiveLang] = useState<'en' | 'hinglish' | 'hindi'>('en');
+  const [activeSubTab, setActiveSubTab] = useState<'rendered' | 'html' | 'schema'>('rendered');
+  const [editedHtml, setEditedHtml] = useState('');
+  const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
+
+  const loadBlog = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchBlogPost(blogId);
+      setBlog(data);
+      setEditedHtml(data.blog_html_en || '');
+      setSelectedProducts(Array.isArray(data.products_json) ? data.products_json : []);
+    } catch { addToast('error', 'Failed to load blog'); }
+    setLoading(false);
+  }, [blogId, addToast]);
+
+  useEffect(() => { loadBlog(); }, [loadBlog]);
+
+  const handleSaveAndSync = async () => {
+    if (!blog) return;
+    setSaving(true);
+    try {
+      await updateBlogPost(blogId, { blog_html_en: editedHtml });
+      addToast('success', 'EN saved. Syncing translations...');
+      setSyncing(true);
+      await syncBlogTranslations(blogId);
+      addToast('success', 'Sync triggered. Regenerating in background.');
+      setTimeout(() => { loadBlog(); setSyncing(false); }, 8000);
+    } catch (e: any) { addToast('error', e.message); setSyncing(false); }
+    setSaving(false);
+  };
+
+  if (loading) return <div className="py-16 text-center text-editorial-muted text-sm">Loading...</div>;
+  if (!blog) return <div className="py-16 text-center text-editorial-muted text-sm">Not found.</div>;
+
+  const getHtml = () => {
+    if (activeLang === 'en') return activeSubTab === 'html' ? editedHtml : blog.blog_html_en;
+    if (activeLang === 'hinglish') return blog.blog_html_hinglish;
+    return blog.blog_html_hindi;
+  };
+  const getSchema = () => {
+    const key = `schema_jsonld_${activeLang}`;
+    const val = blog[key] || blog.schema_jsonld;
+    if (!val) return '';
+    return typeof val === 'string' ? val : JSON.stringify(val, null, 2);
+  };
+
+  return (
+    <div>
+      {/* Back button */}
+      <button onClick={onBack} className="flex items-center gap-2 mb-4 px-4 py-2 bg-navy text-white rounded hover:bg-navy/90 text-sm font-medium">
+        <ArrowLeft size={16} /> Back to topics
+      </button>
+
+      {/* Header */}
+      <div className="border border-cream-border rounded p-5 mb-4">
+        <div className="flex items-center gap-3 mb-2">
+          <span className={`text-xs font-medium px-2 py-0.5 rounded border ${brandColors[blog.brand] || 'text-editorial-muted'}`}>{blog.brand}</span>
+          <span className={`text-2xs px-1.5 py-0.5 rounded ${statusColors[blog.status] || 'bg-gray-100'}`}>{(blog.status || '').replace('_', ' ')}</span>
+          <span className="text-2xs text-editorial-muted">{formatDate(blog.created_at)}</span>
+        </div>
+        <h3 className="text-xl font-serif font-bold text-navy mb-1">{blog.title_cleaned}</h3>
+        {blog.seo_slug && <p className="text-xs text-editorial-muted">/blog/{blog.seo_slug}</p>}
+        <div className="flex gap-6 mt-2 text-2xs text-editorial-muted">
+          {blog.meta_title && <span><strong className="text-editorial-text">Meta:</strong> {blog.meta_title}</span>}
+          {blog.focus_keyword && <span><strong className="text-editorial-text">Keyword:</strong> {blog.focus_keyword}</span>}
+        </div>
+      </div>
+
+      {/* Product Selector */}
+      <ProductSelector
+        selectedProducts={selectedProducts}
+        onChangeProducts={setSelectedProducts}
+        blogId={blogId}
+        addToast={addToast}
+      />
+
+      {/* Language tabs */}
+      <div className="flex items-center justify-between mb-2 mt-4">
+        <div className="flex gap-0 border-b border-cream-border">
+          {(['en', 'hinglish', 'hindi'] as const).map((lang) => {
+            const has = lang === 'en' ? blog.blog_html_en : lang === 'hinglish' ? blog.blog_html_hinglish : blog.blog_html_hindi;
+            return (
+              <button key={lang} onClick={() => { setActiveLang(lang); setActiveSubTab('rendered'); }}
+                className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors ${
+                  activeLang === lang ? 'border-rust text-rust bg-rust/5 rounded-t' : 'border-transparent text-editorial-muted hover:text-navy'
+                } ${!has ? 'opacity-40' : ''}`}>
+                {lang === 'en' ? 'English' : lang === 'hinglish' ? 'Hinglish' : 'Hindi'}
+                {!has && ' (empty)'}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeLang === 'en' && (
+          <button onClick={handleSaveAndSync} disabled={saving || syncing}
+            className="flex items-center gap-2 px-4 py-2 bg-rust text-white rounded hover:bg-rust/90 text-xs font-medium disabled:opacity-50">
+            {syncing ? <RefreshCw size={13} className="animate-spin" /> : <Save size={13} />}
+            {saving ? 'Saving...' : syncing ? 'Syncing...' : 'Save & Sync All'}
+          </button>
+        )}
+      </div>
+
+      {/* Sub-tabs: Preview | HTML | Schema */}
+      <div className="flex gap-0 border-b border-cream-border mb-3">
+        {([
+          { id: 'rendered' as const, label: 'Preview', icon: Eye },
+          { id: 'html' as const, label: 'HTML Source', icon: Code2 },
+          { id: 'schema' as const, label: 'Schema', icon: FileJson },
+        ]).map((tab) => (
+          <button key={tab.id} onClick={() => setActiveSubTab(tab.id)}
+            className={`px-3 py-1.5 text-2xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
+              activeSubTab === tab.id ? 'border-navy text-navy bg-navy/5' : 'border-transparent text-editorial-muted hover:text-navy'}`}>
+            <tab.icon size={11} /> {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {syncing && (
+        <div className="mb-3 px-3 py-2 rounded text-xs bg-amber-50 text-amber-700 border border-amber-200">
+          <RefreshCw size={11} className="inline animate-spin mr-1.5" />
+          Regenerating Hinglish, Hindi & schemas...
+        </div>
+      )}
+
+      {/* Content */}
+      <div className="border border-cream-border rounded overflow-auto" style={{ maxHeight: 'calc(100vh - 500px)' }}>
+        {activeSubTab === 'rendered' && (
+          activeLang === 'en' ? (
+            <div className="p-6">
+              <div contentEditable suppressContentEditableWarning
+                className="text-sm text-editorial-text leading-relaxed outline-none focus:ring-2 focus:ring-rust/20 rounded min-h-[300px]"
+                onBlur={(e) => setEditedHtml(e.currentTarget.innerHTML)}
+                dangerouslySetInnerHTML={{ __html: editedHtml || '<p>No content yet.</p>' }}
+              />
+            </div>
+          ) : (
+            <div className="p-6 text-sm text-editorial-text leading-relaxed"
+              dangerouslySetInnerHTML={{ __html: getHtml() || '<p class="text-editorial-muted italic">No content generated yet.</p>' }} />
+          )
+        )}
+        {activeSubTab === 'html' && activeLang === 'en' && (
+          <textarea value={editedHtml} onChange={(e) => setEditedHtml(e.target.value)}
+            className="w-full p-4 text-xs font-mono text-editorial-text bg-cream-dark/10 border-none outline-none resize-y" style={{ minHeight: 400 }} />
+        )}
+        {activeSubTab === 'html' && activeLang !== 'en' && (
+          <pre className="p-4 text-xs font-mono text-editorial-text whitespace-pre-wrap bg-cream-dark/10">{getHtml() || 'No content yet.'}</pre>
+        )}
+        {activeSubTab === 'schema' && (
+          <pre className="p-4 text-xs font-mono text-editorial-text whitespace-pre-wrap bg-cream-dark/10">{getSchema() || 'No schema yet.'}</pre>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+// ── Product Selector ──────────────────────────────────────────────────────
+
+function ProductSelector({ selectedProducts, onChangeProducts, blogId, addToast }: {
+  selectedProducts: string[];
+  onChangeProducts: (p: string[]) => void;
+  blogId: number;
+  addToast: (t: 'success' | 'error', m: string) => void;
+}) {
+  const [activeBrand, setActiveBrand] = useState(BRANDS[0]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [search, setSearch] = useState('');
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setLoadingProducts(true);
+    fetch(`${API_BASE}/products?brand=${encodeURIComponent(activeBrand)}&limit=200`)
+      .then((r) => r.json())
+      .then((data) => setProducts(Array.isArray(data) ? data : data.rows || []))
+      .catch(() => setProducts([]))
+      .finally(() => setLoadingProducts(false));
+  }, [activeBrand]);
+
+  const filtered = products.filter((p: any) =>
+    !search || p.name?.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const isSelected = (name: string) => selectedProducts.includes(name);
+
+  const toggle = (name: string) => {
+    if (isSelected(name)) {
+      onChangeProducts(selectedProducts.filter((n) => n !== name));
+    } else {
+      onChangeProducts([...selectedProducts, name]);
+    }
+  };
+
+  const handleSaveProducts = async () => {
+    setSaving(true);
+    try {
+      await fetch(`${API_BASE}/blog-posts/${blogId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ products_json: JSON.stringify(selectedProducts) }),
+      });
+      addToast('success', `${selectedProducts.length} products saved`);
+    } catch (e: any) { addToast('error', e.message); }
+    setSaving(false);
+  };
+
+  return (
+    <div className="border border-cream-border rounded p-4">
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-xs font-semibold text-editorial-text">Products Recommended</span>
+        <div className="flex items-center gap-2">
+          <span className="text-2xs text-editorial-muted">{selectedProducts.length} selected</span>
+          <button onClick={handleSaveProducts} disabled={saving}
+            className="text-2xs px-2.5 py-1 bg-navy text-white rounded hover:bg-navy/90 disabled:opacity-50">
+            {saving ? 'Saving...' : 'Save products'}
+          </button>
+        </div>
+      </div>
+
+      {/* Selected products chips */}
+      {selectedProducts.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {selectedProducts.map((name) => (
+            <span key={name} className="text-2xs bg-violet-50 text-violet-700 px-2 py-0.5 rounded flex items-center gap-1">
+              {name}
+              <button onClick={() => toggle(name)} className="hover:text-red-500"><X size={10} /></button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Brand tabs */}
+      <div className="flex gap-0 border-b border-cream-border mb-3">
+        {BRANDS.map((b) => (
+          <button key={b} onClick={() => { setActiveBrand(b); setSearch(''); }}
+            className={`px-3 py-1.5 text-2xs font-medium border-b-2 transition-colors ${
+              activeBrand === b ? 'border-rust text-rust' : 'border-transparent text-editorial-muted hover:text-navy'}`}>
+            {b}
+          </button>
+        ))}
+      </div>
+
+      {/* Search */}
+      <div className="relative mb-2">
+        <Search size={12} className="absolute left-2.5 top-2 text-editorial-muted" />
+        <input value={search} onChange={(e) => setSearch(e.target.value)}
+          placeholder={`Search ${activeBrand} products...`}
+          className="w-full pl-7 pr-3 py-1.5 text-xs border border-cream-border rounded bg-cream focus:outline-none focus:bg-white" />
+      </div>
+
+      {/* Product list */}
+      <div className="max-h-48 overflow-y-auto">
+        {loadingProducts ? (
+          <p className="text-2xs text-editorial-muted py-4 text-center">Loading...</p>
+        ) : filtered.length === 0 ? (
+          <p className="text-2xs text-editorial-muted py-4 text-center">No products found.</p>
+        ) : (
+          filtered.slice(0, 50).map((p: any) => (
+            <label key={p.name} className="flex items-center gap-2 py-1.5 px-2 hover:bg-cream-dark/20 rounded cursor-pointer">
+              <input type="checkbox" checked={isSelected(p.name)} onChange={() => toggle(p.name)}
+                className="rounded border-cream-border text-rust focus:ring-rust" />
+              <span className="text-2xs text-editorial-text flex-1">{p.name}</span>
+              {p.price && <span className="text-2xs text-editorial-muted">₹{p.price}</span>}
+            </label>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}

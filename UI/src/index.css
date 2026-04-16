@@ -1,0 +1,87 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, sans-serif;
+    background-color: #FAF8F3;
+    color: #2C2C2C;
+  }
+
+  h1, h2, h3 {
+    font-family: 'Playfair Display', Georgia, serif;
+  }
+
+  * {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+@layer components {
+  .section-label {
+    @apply text-xs font-semibold tracking-widest uppercase text-rust;
+  }
+
+  .editorial-heading {
+    @apply font-serif font-bold text-navy;
+  }
+
+  .research-table {
+    @apply w-full border-collapse;
+  }
+
+  .research-table th {
+    @apply text-2xs font-semibold tracking-widest uppercase text-editorial-muted border-b border-cream-border py-2 px-3 text-left bg-cream-dark;
+  }
+
+  .research-table td {
+    @apply text-sm text-editorial-text border-b border-cream-border py-2.5 px-3 align-top;
+  }
+
+  .research-table tr:hover td {
+    @apply bg-cream-dark;
+  }
+
+  .inline-edit {
+    @apply w-full bg-transparent border-none outline-none text-sm text-editorial-text resize-none;
+  }
+
+  .inline-edit:focus {
+    @apply bg-white border border-cream-border rounded px-1 -mx-1;
+  }
+
+  .tag {
+    @apply inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-cream-dark text-editorial-muted border border-cream-border;
+  }
+
+  .btn-primary {
+    @apply px-4 py-2 text-sm font-medium bg-navy text-white rounded hover:bg-navy-light transition-colors;
+  }
+
+  .btn-secondary {
+    @apply px-4 py-2 text-sm font-medium border border-editorial-border text-editorial-text rounded hover:bg-cream-dark transition-colors;
+  }
+
+  .btn-rust {
+    @apply px-4 py-2 text-sm font-medium bg-rust text-white rounded hover:bg-rust-light transition-colors;
+  }
+
+  .status-draft {
+    @apply text-editorial-muted text-xs font-medium;
+  }
+
+  .status-review {
+    @apply text-amber-600 text-xs font-medium;
+  }
+
+  .status-published {
+    @apply text-emerald-700 text-xs font-medium;
+  }
+}
+
+textarea.inline-edit {
+  field-sizing: content;
+  min-height: 1.5rem;
+}
