@@ -224,17 +224,18 @@ def main():
                         print("no query data, skipping regen")
                 else:
                     print(f"  score {score}/10 - PASS", end=" ", flush=True)
+                    # Build entity_tags once — used for both EN and Hinglish schemas
+                    entity_tags = [rd.get("entity", ""), rd.get("sub_entity", "")]
+                    for thing in (rd.get("key_things_mentioned", "") or "").split(","):
+                        thing = thing.strip()
+                        if thing:
+                            entity_tags.append(thing)
                     # Generate EN schema if missing
                     schema_exists = conn.execute(
                         "SELECT 1 FROM schema_documents WHERE answer_id = ? AND language = 'en'", (aid,)
                     ).fetchone()
                     if not schema_exists:
                         try:
-                            entity_tags = [rd.get("entity", ""), rd.get("sub_entity", "")]
-                            for thing in (rd.get("key_things_mentioned", "") or "").split(","):
-                                thing = thing.strip()
-                                if thing:
-                                    entity_tags.append(thing)
                             jsonld = generate_schema(
                                 question=ad.get("title", ""),
                                 answer_text=html,

@@ -18,6 +18,12 @@ CREATE TABLE IF NOT EXISTS blog_posts (
     meta_description TEXT,
     focus_keyword TEXT,
     schema_jsonld TEXT,
+    schema_jsonld_en TEXT,
+    schema_jsonld_hinglish TEXT,
+    schema_jsonld_hindi TEXT,
+    image_base64 TEXT,
+    image_filename TEXT,
+    image_cdn_url TEXT,
     status TEXT DEFAULT 'pending',
     published_url TEXT,
     shopify_article_id TEXT,
@@ -30,11 +36,27 @@ CREATE INDEX IF NOT EXISTS idx_blog_posts_status ON blog_posts(status);
 CREATE INDEX IF NOT EXISTS idx_blog_posts_frequency ON blog_posts(frequency DESC);
 """
 
+# Migrations for existing DBs
+_MIGRATIONS = [
+    "ALTER TABLE blog_posts ADD COLUMN schema_jsonld_en TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN schema_jsonld_hinglish TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN schema_jsonld_hindi TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN image_base64 TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN image_filename TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN image_cdn_url TEXT",
+]
+
 
 def init_blog_db(db_path="data/bpc_pipeline.db"):
     import sqlite3
     conn = sqlite3.connect(db_path)
     conn.executescript(BLOG_SCHEMA)
+    # Apply migrations (ignore errors for already-existing columns)
+    for sql in _MIGRATIONS:
+        try:
+            conn.execute(sql)
+        except Exception:
+            pass
     conn.commit()
     conn.close()
     print("Blog tables created.")

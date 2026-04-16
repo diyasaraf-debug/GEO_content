@@ -405,22 +405,70 @@ def generate_hindi_blog(blog_html: str, model: str = MODEL) -> Dict:
     return json.loads(text)
 
 
+def generate_blog_image(title: str, brand: str) -> tuple:
+    """Generate a blog cover image using Imagen 3 via Vertex AI.
+
+    Returns (image_bytes: bytes, filename: str).
+    """
+    import base64 as _b64
+    import re as _re
+    from google import genai as _genai
+    from google.genai import types as _gtypes
+    from google.oauth2 import service_account as _sa
+
+    with open(SERVICE_ACCOUNT_PATH) as f:
+        sa_data = json.load(f)
+    project_id = sa_data.get("project_id", "")
+
+    creds = _sa.Credentials.from_service_account_file(
+        SERVICE_ACCOUNT_PATH,
+        scopes=["https://www.googleapis.com/auth/cloud-platform"],
+    )
+    client = _genai.Client(
+        vertexai=True,
+        project=project_id,
+        location="us-central1",
+        credentials=creds,
+    )
+
+    prompt = (
+        f"Clean, minimal blog cover image for an Indian skincare/beauty brand article about '{title}'. "
+        f"Aesthetic flat-lay or lifestyle photography style. Soft pastel tones, natural light, "
+        f"clean white or beige background. Indian skin tone model or clean product arrangement. "
+        f"Absolutely no text, no words, no letters, no labels, no captions, no watermarks anywhere in the image."
+    )
+    response = client.models.generate_images(
+        model="imagen-3.0-generate-002",
+        prompt=prompt,
+        config=_gtypes.GenerateImagesConfig(
+            number_of_images=1,
+            aspect_ratio="16:9",
+            output_mime_type="image/jpeg",
+        ),
+    )
+    image_bytes = response.generated_images[0].image.image_bytes
+    safe = _re.sub(r"[^a-z0-9]+", "-", title[:40].lower()).strip("-")
+    filename = f"blog-{safe}-{int(time.time())}.jpg"
+    return image_bytes, filename
+
+
 def generate_blog_schema(
     title: str,
     blog_html: str,
     faqs: List[Dict],
     meta_description: str,
     seo_slug: str,
+    keywords: str = "",
+    article_section: str = "News",
+    image_url: str = "",
     author_name: str = "Dr. Saugata Dutta",
     language: str = "en",
 ) -> str:
     """Generate BlogPosting + embedded FAQPage JSON-LD."""
     import re as _re
 
-    # Strip HTML for plain text description
-    plain_text = _re.sub(r"<[^>]+>", "", blog_html)[:500]
-
     lang_code = "en-IN" if language == "en" else "hi-IN" if language == "hi" else "hi-Latn-IN"
+    now_iso = time.strftime("%Y-%m-%dT%H:%M:%S")
 
     schema = {
         "@context": "https://schema.org",
@@ -428,16 +476,29 @@ def generate_blog_schema(
         "headline": title,
         "description": meta_description,
         "inLanguage": lang_code,
+        "articleSection": article_section,
+        "keywords": keywords,
+        "dateCreated": now_iso,
+        "datePublished": now_iso,
+        "dateModified": now_iso,
         "author": {
             "@type": "Person",
             "name": author_name,
         },
-        "datePublished": time.strftime("%Y-%m-%d"),
-        "dateModified": time.strftime("%Y-%m-%d"),
     }
 
     if seo_slug:
-        schema["mainEntityOfPage"] = f"/blog/{seo_slug}"
+        schema["mainEntityOfPage"] = f"/blogs/{article_section.lower()}/{seo_slug}"
+
+    if image_url:
+        schema["image"] = {
+            "@type": "ImageObject",
+            "url": image_url,
+            "image": image_url,
+            "name": title,
+            "width": "1024",
+            "height": "576",
+        }
 
     # Embed FAQPage
     if faqs:
@@ -595,7 +656,19 @@ def main():
             blog_html += buy_section
             print(f"  Embedded {len(matched_products)} buy button(s)")
 
-        # ── EN passed eval. Now generate translations + schemas ──
+        # ── EN passed eval. Now generate image + translations + schemas ──
+
+        # Image (shared across all 3 languages)
+        image_b64 = ""
+        image_filename = ""
+        print("  Generating image...", end=" ", flush=True)
+        try:
+            import base64 as _b64
+            img_bytes, image_filename = generate_blog_image(title_cleaned, brand)
+            image_b64 = _b64.b64encode(img_bytes).decode()
+            print("OK")
+        except Exception as e:
+            print(f"ERROR: {e}")
 
         # Hinglish
         print("  Generating Hinglish...", end=" ", flush=True)
@@ -617,10 +690,13 @@ def main():
             blog_html_hindi = ""
             print(f"ERROR: {e}")
 
-        # Schemas for all 3 languages
-        schema_en = generate_blog_schema(title_cleaned, blog_html, faqs, meta_description, seo_slug, language="en")
-        schema_hi = generate_blog_schema(title_cleaned, blog_html_hinglish, faqs, meta_description, seo_slug, language="hinglish") if blog_html_hinglish else ""
-        schema_hindi = generate_blog_schema(title_cleaned, blog_html_hindi, faqs, meta_description, seo_slug, language="hi") if blog_html_hindi else ""
+        # Schemas for all 3 languages (image_url empty until published)
+        schema_en = generate_blog_schema(title_cleaned, blog_html, faqs, meta_description, seo_slug,
+                                         keywords=focus_keyword, language="en")
+        schema_hi = generate_blog_schema(title_cleaned, blog_html_hinglish, faqs, meta_description, seo_slug,
+                                         keywords=focus_keyword, language="hinglish") if blog_html_hinglish else ""
+        schema_hindi = generate_blog_schema(title_cleaned, blog_html_hindi, faqs, meta_description, seo_slug,
+                                            keywords=focus_keyword, language="hi") if blog_html_hindi else ""
 
         # Insert
         conn.execute(
@@ -629,8 +705,8 @@ def main():
                 blog_html_en, blog_html_hinglish, blog_html_hindi, faqs_json,
                 products_json, seo_slug, meta_title, meta_description,
                 focus_keyword, schema_jsonld, schema_jsonld_en, schema_jsonld_hinglish,
-                schema_jsonld_hindi, status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review')""",
+                schema_jsonld_hindi, image_base64, image_filename, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review')""",
             (
                 title_original, title_cleaned, row.get("url", ""), brand, frequency,
                 blog_html, blog_html_hinglish, blog_html_hindi,
@@ -638,6 +714,7 @@ def main():
                 json.dumps(products_recommended, ensure_ascii=False),
                 seo_slug, meta_title, meta_description, focus_keyword,
                 schema_en, schema_en, schema_hi, schema_hindi,
+                image_b64, image_filename,
             ),
         )
         conn.commit()

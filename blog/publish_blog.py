@@ -19,41 +19,49 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from publish_shopify import (
-    SHOPIFY_API_VERSION, ARTICLE_CREATE_MUTATION,
+    SHOPIFY_API_VERSION,
     get_brand_config, update_published_answer,
 )
 from blog.buy_button import generate_buy_buttons_for_products
+from blog.generate_blog import generate_blog_schema
 
 DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
 
 
-def publish_blog_article(store_domain, token, blog_id, title, body_html, handle="", meta_description=""):
-    """Create a Shopify blog article."""
-    article_input = {
+def publish_blog_article(store_domain, token, blog_id, title, body_html,
+                         handle="", meta_description="", image_b64="", image_filename=""):
+    """Create a Shopify blog article via REST API.
+
+    Uploads image attachment if provided. Returns the article dict including
+    image CDN URL if available.
+    """
+    article_payload = {
         "title": title,
-        "body": body_html,
-        "isPublished": True,
+        "body_html": body_html,
+        "published": True,
     }
     if handle:
-        article_input["handle"] = handle
+        article_payload["handle"] = handle
     if meta_description:
-        article_input["summary"] = meta_description
+        article_payload["summary"] = meta_description
+    if image_b64 and image_filename:
+        article_payload["image"] = {
+            "attachment": image_b64,
+            "filename": image_filename,
+        }
 
-    url = f"https://{store_domain}/admin/api/{SHOPIFY_API_VERSION}/graphql.json"
+    # blog_id may be a GID string or numeric — extract numeric ID
+    numeric_blog_id = str(blog_id).split("/")[-1]
+
+    url = f"https://{store_domain}/admin/api/{SHOPIFY_API_VERSION}/blogs/{numeric_blog_id}/articles.json"
     response = requests.post(
         url,
         headers={"X-Shopify-Access-Token": token, "Content-Type": "application/json"},
-        json={"query": ARTICLE_CREATE_MUTATION, "variables": {"blogId": blog_id, "article": article_input}},
+        json={"article": article_payload},
         timeout=60,
     )
     response.raise_for_status()
-    payload = response.json()
-    if payload.get("errors"):
-        raise RuntimeError(json.dumps(payload["errors"]))
-    result = payload["data"]["articleCreate"]
-    if result["userErrors"]:
-        raise RuntimeError(json.dumps(result["userErrors"]))
-    return result["article"]
+    return response.json().get("article", {})
 
 
 def main():
@@ -87,13 +95,12 @@ def main():
             print(f"  Skipping [{brand}] {blog['title_cleaned'][:40]}... - no Shopify config")
             continue
 
-        # Build final HTML with schema embedded
+        # Build final HTML (schema appended after we have CDN URL)
         body_html = blog["blog_html_en"] or ""
 
         # Append buy button widgets
         products = json.loads(blog.get("products_json", "[]"))
         if products:
-            # Try to match product names to DB for buy buttons
             product_rows = conn.execute(
                 "SELECT name, url FROM products WHERE brand = ?", (brand,)
             ).fetchall()
@@ -106,26 +113,68 @@ def main():
             if matched:
                 body_html += "\n\n" + generate_buy_buttons_for_products(brand, matched)
 
-        # Append schema
-        if blog["schema_jsonld"]:
-            body_html += f'\n<script type="application/ld+json">\n{blog["schema_jsonld"]}\n</script>'
-
         try:
             article = publish_blog_article(
                 config["domain"], config["token"], config["blog_id"],
                 blog["title_cleaned"], body_html,
                 handle=blog.get("seo_slug", ""),
                 meta_description=blog.get("meta_description", ""),
+                image_b64=blog.get("image_base64", "") or "",
+                image_filename=blog.get("image_filename", "") or "",
             )
+
+            # Get image CDN URL from response
+            image_cdn_url = ""
+            article_image = article.get("image") or {}
+            if isinstance(article_image, dict):
+                image_cdn_url = article_image.get("src", "")
+
+            # Rebuild schemas with CDN URL for all 3 languages
+            faqs = json.loads(blog.get("faqs_json", "[]") or "[]")
+            seo_slug = blog.get("seo_slug", "")
+            meta_description = blog.get("meta_description", "")
+            focus_keyword = blog.get("focus_keyword", "")
+            title_cleaned = blog["title_cleaned"]
+
+            schema_en = generate_blog_schema(title_cleaned, blog.get("blog_html_en") or "",
+                                             faqs, meta_description, seo_slug,
+                                             keywords=focus_keyword, image_url=image_cdn_url, language="en")
+            schema_hi = generate_blog_schema(title_cleaned, blog.get("blog_html_hinglish") or "",
+                                             faqs, meta_description, seo_slug,
+                                             keywords=focus_keyword, image_url=image_cdn_url, language="hinglish") if blog.get("blog_html_hinglish") else ""
+            schema_hindi = generate_blog_schema(title_cleaned, blog.get("blog_html_hindi") or "",
+                                                faqs, meta_description, seo_slug,
+                                                keywords=focus_keyword, image_url=image_cdn_url, language="hi") if blog.get("blog_html_hindi") else ""
+
+            # Now update article body to append EN schema with image URL
+            if schema_en:
+                updated_body = body_html + f'\n<script type="application/ld+json">\n{schema_en}\n</script>'
+                numeric_blog_id = str(config["blog_id"]).split("/")[-1]
+                article_id = str(article.get("id", "")).split("/")[-1]
+                requests.put(
+                    f"https://{config['domain']}/admin/api/{SHOPIFY_API_VERSION}/blogs/{numeric_blog_id}/articles/{article_id}.json",
+                    headers={"X-Shopify-Access-Token": config["token"], "Content-Type": "application/json"},
+                    json={"article": {"id": article_id, "body_html": updated_body}},
+                    timeout=30,
+                )
+
+            published_url = f"https://{config['domain']}/blogs/news/{seo_slug}"
             conn.execute(
                 """UPDATE blog_posts SET
                      published_url = ?, shopify_article_id = ?,
+                     image_cdn_url = ?,
+                     schema_jsonld = ?, schema_jsonld_en = ?,
+                     schema_jsonld_hinglish = ?, schema_jsonld_hindi = ?,
                      status = 'published', updated_at = CURRENT_TIMESTAMP
                    WHERE id = ?""",
-                (article.get("onlineStoreUrl", ""), article.get("id", ""), blog["id"]),
+                (published_url, str(article.get("id", "")),
+                 image_cdn_url, schema_en, schema_en, schema_hi, schema_hindi,
+                 blog["id"]),
             )
             conn.commit()
-            print(f"  Published [{brand}] /blog/{blog.get('seo_slug', '')} -> {article.get('onlineStoreUrl', '')}")
+            print(f"  Published [{brand}] /{seo_slug}")
+            if image_cdn_url:
+                print(f"  Image: {image_cdn_url}")
         except Exception as e:
             print(f"  Failed [{brand}] {blog['title_cleaned'][:40]}...: {e}")
 
