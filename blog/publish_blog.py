@@ -23,6 +23,7 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
+from typing import Optional
 
 import requests
 
@@ -36,6 +37,42 @@ from publish_shopify import (
 from blog.buy_button import generate_buy_buttons_for_products
 
 DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
+
+# Map brand display names → env-var prefixes for OAuth refresh.
+_BRAND_ENV_KEY = {
+    "Aqualogica": "AQUALOGICA",
+    "Dr. Sheth's": "DRSHETHS",
+    "The Derma Co": "THEDERMACO",
+    "BBlunt": "BBLUNT",
+    "Mamaearth": "MAMAEARTH",
+}
+
+
+def refresh_brand_token(brand: str) -> Optional[str]:
+    """Refresh a brand's Shopify access token via client_credentials OAuth.
+    Returns the fresh token, or None if creds are missing/refresh fails."""
+    env_key = _BRAND_ENV_KEY.get(brand)
+    if not env_key:
+        return None
+    domain = os.environ.get(f"SHOPIFY_{env_key}_DOMAIN", "")
+    client_id = os.environ.get(f"SHOPIFY_{env_key}_CLIENT_ID", "")
+    client_secret = os.environ.get(f"SHOPIFY_{env_key}_CLIENT_SECRET", "")
+    if not (domain and client_id and client_secret):
+        return None
+    try:
+        r = requests.post(
+            f"https://{domain}/admin/oauth/access_token",
+            params={
+                "grant_type": "client_credentials",
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+            timeout=30,
+        )
+        r.raise_for_status()
+        return r.json().get("access_token")
+    except Exception:
+        return None
 
 # Languages we publish. Order matters: EN goes first so its image upload
 # populates the CDN URL that later languages reference (avoids re-uploading).
@@ -180,8 +217,17 @@ def main():
         brand = blog["brand"]
         config = get_brand_config(brand)
 
-        if not config["domain"] or not config["token"] or not config["blog_id"]:
-            print(f"  Skipping [{brand}] {blog['title_cleaned'][:40]}... - no Shopify config")
+        if not config["domain"] or not config["blog_id"]:
+            print(f"  Skipping [{brand}] {blog['title_cleaned'][:40]}... - missing domain/blog_id")
+            continue
+
+        # Refresh access token via OAuth client_credentials so cached .env
+        # tokens that have rotated/expired don't 401 us mid-publish.
+        fresh = refresh_brand_token(brand)
+        if fresh:
+            config["token"] = fresh
+        elif not config["token"]:
+            print(f"  Skipping [{brand}] {blog['title_cleaned'][:40]}... - no token")
             continue
 
         # Build buy-buttons block once — product embeds are language-agnostic.
