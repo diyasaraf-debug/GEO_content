@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, RefreshCw, Save, Search, X, Eye, Code2, FileJson, Lightbulb, FileText } from 'lucide-react';
-import { fetchBlogPosts, fetchBlogPost, approveBlogPost, rejectBlogPost, updateBlogPost, syncBlogTranslations } from '../../lib/api';
+import { fetchBlogPosts, fetchBlogPost, approveBlogPost, rejectBlogPost, updateBlogPost, syncBlogTranslations, publishBlog, publishBlogsBulk } from '../../lib/api';
 import type { ToastMessage } from '../../types';
 import Toast from '../shared/Toast';
 
@@ -218,6 +218,50 @@ function TopicsView({ addToast, onSelectBlog }: {
     } catch (e: any) { addToast('error', e.message); }
   };
 
+  const [publishingIds, setPublishingIds] = useState<Set<number>>(new Set());
+  const [bulkPublishing, setBulkPublishing] = useState(false);
+
+  const handlePublishOne = async (id: number) => {
+    setPublishingIds((prev) => new Set(prev).add(id));
+    try {
+      const r = await publishBlog(id);
+      setBlogs((prev) => prev.map((b) => b.id === id ? {
+        ...b,
+        status: 'published',
+        published_url: r.urls.en || b.published_url,
+        published_url_en: r.urls.en,
+        published_url_hinglish: r.urls.hinglish,
+        published_url_hindi: r.urls.hindi,
+      } : b));
+      const langCount = Object.keys(r.urls).length;
+      addToast('success', `Published ${langCount} article${langCount === 1 ? '' : 's'} to Shopify`);
+    } catch (e: any) {
+      addToast('error', `Publish failed: ${e?.message || 'unknown error'}`);
+    } finally {
+      setPublishingIds((prev) => { const n = new Set(prev); n.delete(id); return n; });
+    }
+  };
+
+  const handleBulkPublish = async () => {
+    const approvedCount = blogs.filter((b) => b.status === 'approved' && !b.published_url).length;
+    if (approvedCount === 0) { addToast('error', 'No approved blogs awaiting publish.'); return; }
+    const confirmed = window.confirm(
+      `About to publish ${approvedCount} approved blog${approvedCount === 1 ? '' : 's'} to Shopify.\n\n` +
+      `Each blog creates up to 3 live articles (EN + Hinglish + Hindi). They appear in the store's sitemap and search index within minutes.\n\nContinue?`,
+    );
+    if (!confirmed) return;
+    setBulkPublishing(true);
+    try {
+      const r = await publishBlogsBulk({});
+      addToast('success', `Published ${r.succeeded}/${r.count} blogs`);
+      await load();
+    } catch (e: any) {
+      addToast('error', `Bulk publish failed: ${e?.message || 'unknown error'}`);
+    } finally {
+      setBulkPublishing(false);
+    }
+  };
+
   return (
     <>
       <div className="flex items-start justify-between mb-5">
@@ -225,6 +269,16 @@ function TopicsView({ addToast, onSelectBlog }: {
           <p className="section-label mb-1">Blog Module</p>
           <h2 className="editorial-heading text-2xl">Topics & Publishing</h2>
         </div>
+        {blogs.some((b) => b.status === 'approved' && !b.published_url) && (
+          <button
+            onClick={handleBulkPublish}
+            disabled={bulkPublishing}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50"
+            title="Publish all approved blogs (up to 3 articles each) to Shopify"
+          >
+            {bulkPublishing ? 'Publishing…' : 'Publish all approved to Shopify'}
+          </button>
+        )}
       </div>
       <div className="flex items-center gap-3 mb-4">
         <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="text-xs px-2.5 py-1.5 border border-cream-border rounded bg-cream">
@@ -286,6 +340,16 @@ function TopicsView({ addToast, onSelectBlog }: {
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button onClick={() => onSelectBlog(b.id)} className="text-2xs text-rust font-medium hover:underline">View</button>
+                      {b.status === 'approved' && !b.published_url && (
+                        <button
+                          onClick={() => handlePublishOne(b.id)}
+                          disabled={publishingIds.has(b.id)}
+                          className="text-2xs font-medium text-blue-600 hover:text-blue-800 hover:underline disabled:opacity-50"
+                          title="Publish 3 language articles to this brand's Shopify"
+                        >
+                          {publishingIds.has(b.id) ? 'Publishing…' : 'Publish'}
+                        </button>
+                      )}
                       {(b.published_url_en || b.published_url) && (
                         <a
                           href={b.published_url_en || b.published_url}
@@ -340,10 +404,35 @@ function DetailView({ blogId, addToast, onBack }: {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [activeLang, setActiveLang] = useState<'en' | 'hinglish' | 'hindi'>('en');
   const [activeSubTab, setActiveSubTab] = useState<'rendered' | 'html' | 'schema'>('rendered');
   const [editedHtml, setEditedHtml] = useState('');
   const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
+
+  const handlePublishDetail = async () => {
+    if (!blog) return;
+    if (!window.confirm(
+      `Publish this blog (up to 3 language articles) to ${blog.brand} Shopify?\n\nLive URLs appear in sitemap + search within minutes.`,
+    )) return;
+    setPublishing(true);
+    try {
+      const r = await publishBlog(blog.id);
+      setBlog({ ...blog,
+        status: 'published',
+        published_url: r.urls.en || blog.published_url,
+        published_url_en: r.urls.en,
+        published_url_hinglish: r.urls.hinglish,
+        published_url_hindi: r.urls.hindi,
+      });
+      const langCount = Object.keys(r.urls).length;
+      addToast('success', `Published ${langCount} article${langCount === 1 ? '' : 's'} to Shopify`);
+    } catch (e: any) {
+      addToast('error', `Publish failed: ${e?.message || 'unknown error'}`);
+    } finally {
+      setPublishing(false);
+    }
+  };
 
   const loadBlog = useCallback(async () => {
     setLoading(true);
@@ -400,6 +489,15 @@ function DetailView({ blogId, addToast, onBack }: {
           <span className={`text-xs font-medium px-2 py-0.5 rounded border ${brandColors[blog.brand] || 'text-editorial-muted'}`}>{blog.brand}</span>
           <span className={`text-2xs px-1.5 py-0.5 rounded ${statusColors[blog.status] || 'bg-gray-100'}`}>{(blog.status || '').replace('_', ' ')}</span>
           <span className="text-2xs text-editorial-muted">{formatDate(blog.created_at)}</span>
+          {blog.status === 'approved' && !blog.published_url && (
+            <button
+              onClick={handlePublishDetail}
+              disabled={publishing}
+              className="text-2xs font-medium px-2.5 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+            >
+              {publishing ? 'Publishing…' : 'Publish to Shopify'}
+            </button>
+          )}
           {(blog.published_url_en || blog.published_url) && (
             <a href={blog.published_url_en || blog.published_url} target="_blank" rel="noopener noreferrer"
               className="flex items-center gap-1 text-2xs font-medium text-blue-600 hover:text-blue-800 hover:underline bg-blue-50 px-2 py-0.5 rounded"

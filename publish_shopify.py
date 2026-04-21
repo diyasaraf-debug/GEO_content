@@ -251,7 +251,8 @@ def update_published_answer(conn: sqlite3.Connection, answer_id: int, article: d
     conn.execute(
         """
         UPDATE answers
-        SET published_url = ?, shopify_article_id = ?, updated_at = CURRENT_TIMESTAMP
+        SET published_url = ?, shopify_article_id = ?,
+            review_status = 'published', updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
         """,
         (
@@ -261,6 +262,91 @@ def update_published_answer(conn: sqlite3.Connection, answer_id: int, article: d
         ),
     )
     conn.commit()
+
+
+def _refresh_brand_token(brand: str):
+    """Refresh a brand's Shopify access token via OAuth client_credentials.
+    Returns fresh token or None if refresh fails / creds missing."""
+    env_key = {
+        "Aqualogica": "AQUALOGICA", "Dr. Sheth's": "DRSHETHS",
+        "The Derma Co": "THEDERMACO", "BBlunt": "BBLUNT", "Mamaearth": "MAMAEARTH",
+    }.get(brand)
+    if not env_key:
+        return None
+    domain = os.environ.get(f"SHOPIFY_{env_key}_DOMAIN", "")
+    cid = os.environ.get(f"SHOPIFY_{env_key}_CLIENT_ID", "")
+    cs  = os.environ.get(f"SHOPIFY_{env_key}_CLIENT_SECRET", "")
+    if not (domain and cid and cs):
+        return None
+    try:
+        r = requests.post(
+            f"https://{domain}/admin/oauth/access_token",
+            params={"grant_type": "client_credentials", "client_id": cid, "client_secret": cs},
+            timeout=30,
+        )
+        r.raise_for_status()
+        return r.json().get("access_token")
+    except Exception:
+        return None
+
+
+def publish_one_answer(conn: sqlite3.Connection, answer_id: int) -> dict:
+    """Publish one approved FAQ answer to Shopify. Returns dict with url + article_id.
+
+    Called by both the CLI loop and the /api/answers/{id}/publish endpoint.
+    No inter-article delay here — that's a bulk-only SEO throttle.
+    """
+    conn.row_factory = sqlite3.Row
+    answer = conn.execute(
+        """
+        SELECT a.*, r.entity, r.sub_entity, sd.jsonld AS schema_jsonld
+        FROM answers a
+        LEFT JOIN research r ON r.id = a.research_id
+        LEFT JOIN schema_documents sd ON sd.answer_id = a.id
+        WHERE a.id = ?
+        """,
+        (answer_id,),
+    ).fetchone()
+    if not answer:
+        raise ValueError(f"Answer {answer_id} not found")
+    brand = answer["brand"] or ""
+
+    if brand in MAMAEARTH_NOT_ON_SHOPIFY:
+        raise RuntimeError(f"Brand {brand} is not on Shopify")
+
+    config = get_brand_config(brand, conn)
+    if not config["domain"] or not config["blog_id"]:
+        raise RuntimeError(f"Missing Shopify domain/blog_id for brand {brand}")
+
+    fresh = _refresh_brand_token(brand)
+    if fresh:
+        config["token"] = fresh
+    if not config["token"]:
+        raise RuntimeError(f"No Shopify access token for brand {brand}")
+
+    title = answer["title"]
+    body_html = answer["answer_html"] or ""
+    body_html = maybe_append_alternate_link(conn, answer, body_html)
+
+    article = publish_article(
+        store_domain=config["domain"],
+        token=config["token"],
+        blog_id=config["blog_id"],
+        title=title,
+        body_html=body_html,
+        handle=answer["seo_slug"] or "",
+        schema_jsonld=answer["schema_jsonld"] if "schema_jsonld" in answer.keys() else "",
+        author_name=(answer["author_name"] if "author_name" in answer.keys() else "") or "",
+    )
+    update_published_answer(conn, answer_id, article)
+    return {
+        "id": answer_id,
+        "brand": brand,
+        "title": title,
+        "url": article.get("onlineStoreUrl", ""),
+        "handle": article.get("handle", ""),
+        "shopify_article_id": article.get("id", ""),
+    }
 
 
 def main() -> int:

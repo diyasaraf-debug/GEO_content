@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { fetchAnswers, updateAnswer, approveAnswer, rejectAnswer, fetchSchema } from '../../lib/api';
+import { fetchAnswers, updateAnswer, approveAnswer, rejectAnswer, fetchSchema, publishAnswer, publishAnswersBulk } from '../../lib/api';
 import type { ToastMessage } from '../../types';
 import PipelineRow from './PipelineRow';
 import Toast from '../shared/Toast';
@@ -65,11 +65,38 @@ export default function PipelineTab() {
 
   const handlePublish = useCallback(async (id: number) => {
     try {
-      await updateAnswer(id, { review_status: 'published' });
-      setAnswers((prev) => prev.map((a) => a.id === id ? { ...a, review_status: 'published', published_at: new Date().toISOString() } : a));
-      addToast('success', 'Published');
-    } catch { addToast('error', 'Publish failed'); }
+      const result = await publishAnswer(id);
+      setAnswers((prev) => prev.map((a) =>
+        a.id === id
+          ? { ...a, review_status: 'published', published_url: result.url, shopify_article_id: result.shopify_article_id }
+          : a,
+      ));
+      addToast('success', `Published to Shopify: ${result.url || '(no URL returned)'}`);
+    } catch (e: any) {
+      addToast('error', `Publish failed: ${e?.message || 'unknown error'}`);
+    }
   }, [addToast]);
+
+  const [bulkPublishing, setBulkPublishing] = useState(false);
+  const handleBulkPublish = useCallback(async () => {
+    const approvedCount = answers.filter((a) => a.review_status === 'approved' && !a.published_url).length;
+    if (approvedCount === 0) { addToast('error', 'No approved FAQs awaiting publish.'); return; }
+    const confirmed = window.confirm(
+      `About to publish ${approvedCount} approved FAQs to Shopify.\n\n` +
+      `This writes real articles to the brand's live storefront. URLs appear in search and sitemaps within minutes.\n\nContinue?`,
+    );
+    if (!confirmed) return;
+    setBulkPublishing(true);
+    try {
+      const result = await publishAnswersBulk({});
+      addToast('success', `Published ${result.succeeded}/${result.count}`);
+      await loadAnswers();
+    } catch (e: any) {
+      addToast('error', `Bulk publish failed: ${e?.message || 'unknown error'}`);
+    } finally {
+      setBulkPublishing(false);
+    }
+  }, [answers, addToast, loadAnswers]);
 
   const handleViewSchema = useCallback(async (id: number) => {
     try {
@@ -115,6 +142,16 @@ export default function PipelineTab() {
           <p className="section-label mb-1">Content Pipeline</p>
           <h2 className="editorial-heading text-2xl">Answers & Publishing</h2>
         </div>
+        {pending.some(([, p]) => (p.en?.review_status === 'approved' || p.hinglish?.review_status === 'approved')) && (
+          <button
+            onClick={handleBulkPublish}
+            disabled={bulkPublishing}
+            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50"
+            title="Publish all approved FAQs to their brand's Shopify store"
+          >
+            {bulkPublishing ? 'Publishing…' : 'Publish all approved to Shopify'}
+          </button>
+        )}
       </div>
 
       {/* Pending vs Published tabs */}

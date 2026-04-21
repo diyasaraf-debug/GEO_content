@@ -124,6 +124,34 @@ export async function rejectAnswer(id: number) {
   return request<any>(`/answers/${id}/reject`, { method: 'POST' });
 }
 
+export async function publishAnswer(id: number) {
+  return request<{ url: string; handle: string; shopify_article_id: string; brand: string }>(
+    `/answers/${id}/publish`,
+    { method: 'POST' },
+  );
+}
+
+export async function publishAnswersBulk(opts: { ids?: number[]; limit?: number }) {
+  return request<{ count: number; succeeded: number; results: any[] }>(
+    `/answers/publish-bulk`,
+    { method: 'POST', body: JSON.stringify(opts) },
+  );
+}
+
+export async function publishBlog(id: number) {
+  return request<{ urls: Record<string, string>; article_ids: Record<string, string>; brand: string; title: string }>(
+    `/blog-posts/${id}/publish`,
+    { method: 'POST' },
+  );
+}
+
+export async function publishBlogsBulk(opts: { ids?: number[]; limit?: number }) {
+  return request<{ count: number; succeeded: number; results: any[] }>(
+    `/blog-posts/publish-bulk`,
+    { method: 'POST', body: JSON.stringify(opts) },
+  );
+}
+
 // ── Sources ──
 
 export async function fetchSources(researchId: number) {

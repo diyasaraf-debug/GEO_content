@@ -1239,6 +1239,89 @@ def get_subreddit_posts(name: str, limit: int = 20, offset: int = 0):
     return {"subreddit": name, "total": total, "posts": posts}
 
 
+# ── Publish actions (FAQ + Blog → Shopify) ────────────────────────────────
+
+@app.post("/api/answers/{answer_id}/publish")
+def publish_answer(answer_id: int):
+    """Publish one approved FAQ answer to the brand's Shopify store."""
+    from publish_shopify import publish_one_answer
+    conn = get_db()
+    try:
+        result = publish_one_answer(conn, answer_id)
+        conn.close()
+        return result
+    except ValueError as e:
+        conn.close(); raise HTTPException(404, str(e))
+    except Exception as e:
+        conn.close(); raise HTTPException(500, str(e))
+
+
+@app.post("/api/blog-posts/{blog_id}/publish")
+def publish_blog(blog_id: int):
+    """Publish one approved blog post (3 language articles) to Shopify."""
+    from blog.publish_blog import publish_one_blog
+    conn = get_db()
+    try:
+        result = publish_one_blog(conn, blog_id)
+        conn.close()
+        return result
+    except ValueError as e:
+        conn.close(); raise HTTPException(404, str(e))
+    except Exception as e:
+        conn.close(); raise HTTPException(500, str(e))
+
+
+class BulkPublishRequest(BaseModel):
+    ids: Optional[List[int]] = None  # explicit ids to publish; if None → all approved unpublished
+    limit: Optional[int] = None       # cap when ids is None
+
+
+@app.post("/api/answers/publish-bulk")
+def publish_answers_bulk(body: BulkPublishRequest):
+    """Publish N approved FAQ answers. Stops on first 500-tier error; reports per-item status."""
+    from publish_shopify import publish_one_answer
+    conn = get_db()
+    if body.ids:
+        target_ids = body.ids
+    else:
+        q = "SELECT id FROM answers WHERE review_status = 'approved' AND (published_url IS NULL OR published_url = '')"
+        params: list = []
+        if body.limit:
+            q += " LIMIT ?"; params.append(body.limit)
+        target_ids = [r[0] for r in conn.execute(q, params).fetchall()]
+    results = []
+    for aid in target_ids:
+        try:
+            results.append({"ok": True, **publish_one_answer(conn, aid)})
+        except Exception as e:
+            results.append({"ok": False, "id": aid, "error": str(e)})
+    conn.close()
+    return {"count": len(results), "succeeded": sum(1 for r in results if r["ok"]), "results": results}
+
+
+@app.post("/api/blog-posts/publish-bulk")
+def publish_blogs_bulk(body: BulkPublishRequest):
+    """Publish N approved blog posts (up to 3 articles each). Per-item status."""
+    from blog.publish_blog import publish_one_blog
+    conn = get_db()
+    if body.ids:
+        target_ids = body.ids
+    else:
+        q = "SELECT id FROM blog_posts WHERE status = 'approved' AND (published_url IS NULL OR published_url = '') ORDER BY frequency DESC"
+        params: list = []
+        if body.limit:
+            q += " LIMIT ?"; params.append(body.limit)
+        target_ids = [r[0] for r in conn.execute(q, params).fetchall()]
+    results = []
+    for bid in target_ids:
+        try:
+            results.append({"ok": True, **publish_one_blog(conn, bid)})
+        except Exception as e:
+            results.append({"ok": False, "id": bid, "error": str(e)})
+    conn.close()
+    return {"count": len(results), "succeeded": sum(1 for r in results if r["ok"]), "results": results}
+
+
 # ── Blog Topics (Blog.csv) ─────────────────────────────────────────────────
 
 import csv as _csv
