@@ -1,8 +1,8 @@
 {
-  "name": "faq-content-pipeline",
+  "name": "contentus",
   "version": "0.1.0",
   "private": true,
-  "description": "Phase 1 Reddit scraping pipeline for FAQ content discovery.",
+  "description": "Contentus — content pipeline: Reddit scraping, FAQ generation, blog pipeline, and Shopify WebOps.",
   "scripts": {
     "scrape:weekly": "node src/reddit_scrape.js --mode weekly",
     "scrape:monthly": "node src/reddit_scrape.js --mode monthly"

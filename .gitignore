@@ -5,7 +5,7 @@ data/*.db-wal
 
 # Credentials
 *.json
-!Products/*.json
+!data-sources/products/*.json
 !package.json
 !package-lock.json
 !UI/package.json
@@ -17,7 +17,7 @@ UI/node_modules/
 
 # Outputs / test artifacts
 outputs/
-Reddits/
+data-sources/reddit-scrapes/
 
 # macOS
 .DS_Store
