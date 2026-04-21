@@ -116,16 +116,27 @@ AI CITABILITY RULES:
 - No ambiguous references (this, that, it) without clear antecedent
 - Structured data (tables, lists) = extractable chunks for AI
 
-HTML FORMATTING - USE RICH MARKUP:
-- <strong> for key terms, ingredient names, product names, numbers
-  ✅ "<strong>SPF 50</strong> blocks <strong>98%</strong> of UVB rays"
-  ✅ "Apply <strong>2 finger-lengths</strong> of sunscreen"
-- <em> for emphasis, brand tone, doctor quotes
-  ✅ "<em>This is where most people go wrong</em> - they apply too little"
-- British spelling throughout
-- Hyphens only (-), never em dash or en dash
-- H1 > H2 > H3 proper hierarchy
-- Short paragraphs (3-4 sentences max)
+HTML FORMATTING:
+- Use <strong> SPARINGLY. Bold is an eye-stopper; if everything is bold,
+  nothing is. Rule: at most 1-2 bolded phrases per paragraph, and ONLY for
+  the single most important fact in that paragraph.
+  ✅ "<strong>SPF 50 blocks 98% of UVB rays</strong>, which is the single
+     most effective barrier against pigmentation on Indian skin."
+     (one bolded clause — the core takeaway)
+  ❌ "<strong>SPF 50</strong> blocks <strong>98%</strong> of
+     <strong>UVB rays</strong>, protecting <strong>Indian skin</strong>…"
+     (every term bolded = all visual noise)
+  Do NOT bold: every statistic, every ingredient name, every term. Pick
+  the ONE sentence per paragraph that matters most and bold that.
+- <em> for occasional emphasis only (max 1-2 uses per entire post).
+- Heading hierarchy: h2 for main sections, h3 only nested inside h2.
+  Never start with h3 before any h2 exists. Never jump h2 → h4.
+- No empty tags: never <p></p>, <strong></strong>, <li></li>, etc.
+- Every <li> must live inside a <ul> or <ol>. Every <table> must have
+  <thead> AND <tbody>.
+- British spelling throughout.
+- Hyphens only (-), never em dash or en dash.
+- Short paragraphs (3-4 sentences max).
 
 ═══════════════════════════════════════
 STEP 3: GENERATE 10 FAQs
@@ -134,12 +145,17 @@ STEP 3: GENERATE 10 FAQs
 Q&A section at the bottom. Each FAQ = a crisp chunk for AI extraction.
 
 - 10 questions in natural Indian English (how a real person would ask)
-- Each answer: 70-100 words. Use <strong> for key data. Use <a href> for citations.
-  ✅ "<strong>SPF 50</strong> sunscreen blocks <strong>98%</strong> of UVB rays.
-     <a href='https://ijdvl.com/...'>Dr. Jaishree Sharad, dermatologist</a> recommends
-     <strong>PA++++</strong> rating. Apply <strong>2 finger-lengths</strong>
-     on face, reapply every <strong>3 hours</strong> outdoors."
-  ❌ "Sunscreen is important for skin health." (no bold, no links, no data)
+- Each answer: 70-100 words. Use <strong> SPARINGLY (at most one bolded
+  phrase per answer, highlighting the single most actionable takeaway).
+  Use <a href> for citations — they're what AI and humans follow.
+  ✅ "SPF 50 sunscreen blocks 98% of UVB rays. According to
+     <a href='https://ijdvl.com/...'>Dr. Jaishree Sharad, dermatologist</a>,
+     a PA++++ rating is essential for Indian skin. <strong>Apply two
+     finger-lengths and reapply every three hours outdoors</strong> —
+     inadequate application is the most common real-world failure."
+  ❌ "<strong>SPF 50</strong> blocks <strong>98%</strong> of <strong>UVB</strong>..."
+     (bolding every number drowns the single important takeaway).
+  ❌ "Sunscreen is important for skin health." (no data, no links, no value)
 - 1-2 FAQs mention a product: <a href='product-url'>Product Name</a>
 - Format with spacing:
   <div class="faq-section" style="margin-top:40px;padding-top:30px;border-top:2px solid #eee;">
@@ -462,11 +478,29 @@ def generate_blog_image(title: str, brand: str) -> tuple:
         credentials=creds,
     )
 
+    # Subject deliberately excludes product packaging — packaging is where
+    # Imagen hallucinates baked-in text labels (e.g. "BEST SUNSCREEN FOR OILY
+    # SKIN", often with typos). Use texture / ingredients / lifestyle instead.
     prompt = (
-        f"Clean, minimal blog cover image for an Indian skincare/beauty brand article about '{title}'. "
-        f"Aesthetic flat-lay or lifestyle photography style. Soft pastel tones, natural light, "
-        f"clean white or beige background. Indian skin tone model or clean product arrangement. "
-        f"Absolutely no text, no words, no letters, no labels, no captions, no watermarks anywhere in the image."
+        "Editorial photography for a dermatology blog. One of the following "
+        "three compositions, chosen at random by the model: "
+        "(a) extreme close-up of a single translucent serum droplet on "
+        "smooth radiant brown Indian skin, warm morning sunlight, shallow "
+        "depth of field; "
+        "(b) overhead flat-lay of natural skincare ingredients (aloe leaf "
+        "cut open, fresh green tea leaves, oat flakes, water droplets) on "
+        "clean cream-coloured linen fabric, soft diffused light; "
+        "(c) soft-focus profile portrait of a young Indian woman with clear "
+        "radiant skin, eyes closed, warm natural light on her cheekbone, no "
+        "makeup, neutral peaceful expression, shoulders bare. "
+        "Aesthetic: pastel earth tones, shallow depth of field, editorial "
+        "minimalism, magazine-quality. "
+        "STRICT NEGATIVE CONSTRAINTS — the image MUST NOT contain any of: "
+        "text, words, letters, numbers, typography, labels, captions, "
+        "watermarks, logos, brand names, product packaging, bottles, tubes, "
+        "jars, sunscreen containers, cosmetic boxes, printed matter, "
+        "readable symbols, fabric prints with words, or jewellery with "
+        "writing. The final image must have zero typography of any kind."
     )
     response = client.models.generate_images(
         model="imagen-3.0-generate-002",
@@ -644,7 +678,21 @@ def main():
                 print(f"ERROR: {e}")
                 break
 
-            # Eval gate
+            # Static formatting check (bold density, heading hierarchy, etc.)
+            from blog.eval_formatting import evaluate_blog_html, strip_excess_bold
+            fmt_eval = evaluate_blog_html(blog_html)
+            if not fmt_eval.passed:
+                print(f"FORMAT FAIL: {fmt_eval.summary()}.", end=" ", flush=True)
+                if attempt < BLOG_MAX_REGEN:
+                    print("Regenerating...")
+                    continue
+                else:
+                    # Last resort: strip excess bold rather than publish garbage.
+                    blog_html = strip_excess_bold(blog_html)
+                    result["blog_html"] = blog_html
+                    print("Applied post-process fallback (excess bold stripped).", end=" ", flush=True)
+
+            # Eval gate (LLM-based quality)
             print("Evaluating...", end=" ", flush=True)
             try:
                 ev = eval_blog(blog_html, title_cleaned, args.model)

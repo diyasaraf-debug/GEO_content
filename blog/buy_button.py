@@ -108,9 +108,9 @@ def generate_buy_button(brand: str, product_id: str, product_name: str = "", pro
     "styles": {{
       "product": {{
         "@media (min-width: 601px)": {{
-          "max-width": "calc(25% - 20px)",
+          "max-width": "calc(50% - 20px)",
           "margin-left": "20px",
-          "margin-bottom": "50px"
+          "margin-bottom": "24px"
         }}
       }},
       "button": {{
@@ -188,6 +188,10 @@ def generate_buy_button(brand: str, product_id: str, product_name: str = "", pro
 def generate_buy_buttons_for_products(brand: str, products: list) -> str:
     """Generate Buy Button widgets for a list of products.
 
+    Wraps the widgets in a flex-wrap container so products sit side-by-side
+    (2 per row on desktop, 1 per row on mobile) instead of stacking with
+    wide blank space on each row.
+
     Args:
         brand: Brand name
         products: List of dicts with {name, url, shopify_product_id?}
@@ -213,4 +217,15 @@ def generate_buy_buttons_for_products(brand: str, products: list) -> str:
             widget = generate_buy_button(brand, pid, name, url)
             if widget:
                 parts.append(widget)
-    return "\n\n".join(parts)
+
+    if not parts:
+        return ""
+
+    inner = "\n\n".join(
+        f'<div style="flex:1 1 300px;min-width:280px;">{part}</div>' for part in parts
+    )
+    return (
+        '<div style="display:flex;flex-wrap:wrap;gap:16px;margin-top:24px;align-items:flex-start;">\n'
+        f'{inner}\n'
+        '</div>'
+    )

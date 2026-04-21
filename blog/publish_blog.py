@@ -82,6 +82,26 @@ LANGUAGES = [
     {"lang": "hindi",     "slug_suffix": "-hindi"},
 ]
 
+# Byline attached to every published article. Matches the author already in
+# use on the FAQ side (answers.author_name) so blog + FAQ content shares a
+# consistent voice.
+ARTICLE_AUTHOR = "Dr. Saugata Dutta"
+
+
+def _hero_image_html(cdn_url: str, alt_text: str) -> str:
+    """Renders a responsive hero image inline at the top of the body. Keeps
+    the image visible even when the Shopify theme's blog template doesn't
+    render article.image."""
+    if not cdn_url:
+        return ""
+    safe_alt = (alt_text or "").replace('"', '&quot;')
+    return (
+        f'<p style="margin:0 0 24px 0;">'
+        f'<img src="{cdn_url}" alt="{safe_alt}" '
+        f'style="width:100%;max-width:800px;height:auto;display:block;margin:0 auto;border-radius:8px;"/>'
+        f'</p>\n\n'
+    )
+
 
 def _post_article(store_domain, token, blog_id, payload):
     numeric_blog_id = str(blog_id).split("/")[-1]
@@ -143,15 +163,22 @@ def _patch_schema(stored_schema, cdn_url, meta_title=None, meta_desc=None, faqs_
     return json.dumps(obj, ensure_ascii=False, indent=2)
 
 
-def _build_body(blog_row, lang, buy_buttons_html):
-    """Pick the HTML body for the given language, with buy buttons appended."""
+def _build_body(blog_row, lang, buy_buttons_html, image_cdn_url=""):
+    """Pick the HTML body for the given language.
+
+    Composes: hero image (if CDN URL known) + language body + buy buttons.
+    The hero image is prepended so the image renders even if the store's
+    theme doesn't include {{ article.image }} in its article template.
+    """
     body_col = f"blog_html_{lang}" if lang != "en" else "blog_html_en"
     body = blog_row.get(body_col) or ""
     if not body:
         return ""
+    alt = _lang_title(blog_row, lang)
+    hero = _hero_image_html(image_cdn_url, alt)
     if buy_buttons_html:
         body += "\n\n" + buy_buttons_html
-    return body
+    return hero + body
 
 
 def _lang_title(blog_row, lang):
@@ -237,7 +264,8 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
 
     for entry in LANGUAGES:
         lang = entry["lang"]
-        body_lang = _build_body(blog, lang, buy_buttons_html)
+        # EN may not know the CDN URL yet (first publish); later langs reuse it.
+        body_lang = _build_body(blog, lang, buy_buttons_html, image_cdn_url)
         if not body_lang:
             per_lang_error[lang] = "no body"
             continue
@@ -245,6 +273,7 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
         slug_for_lang = f"{seo_slug}{entry['slug_suffix']}" if seo_slug else ""
         payload = {
             "title": _lang_title(blog, lang),
+            "author": ARTICLE_AUTHOR,
             "body_html": body_lang,
             "published": True,
         }
@@ -274,14 +303,17 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
             if isinstance(img, dict):
                 image_cdn_url = img.get("src", "") or image_cdn_url
 
+        # Rebuild body with the now-known CDN URL (EN first-pass had no hero).
+        body_with_hero = _build_body(blog, lang, buy_buttons_html, image_cdn_url)
         schema_json = _lang_schema(blog, lang, image_cdn_url)
-        if schema_json:
-            body_with_schema = body_lang + f'\n<script type="application/ld+json">\n{schema_json}\n</script>'
-            try:
-                _put_article_body(config["domain"], config["token"], config["blog_id"],
-                                  article.get("id", ""), body_with_schema)
-            except Exception as e:
-                per_lang_error[lang] = f"schema-patch warning: {e}"
+        final_body = body_with_hero + (
+            f'\n<script type="application/ld+json">\n{schema_json}\n</script>' if schema_json else ''
+        )
+        try:
+            _put_article_body(config["domain"], config["token"], config["blog_id"],
+                              article.get("id", ""), final_body)
+        except Exception as e:
+            per_lang_error[lang] = f"patch warning: {e}"
 
         per_lang_url[lang] = f"https://{config['domain']}/blogs/news/{slug_for_lang}" if slug_for_lang else ""
         per_lang_article_id[lang] = str(article.get("id", ""))
