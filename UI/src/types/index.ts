@@ -71,7 +71,7 @@ export interface SchemaDocument {
   updated_at: string;
 }
 
-export type TabId = 'reddit' | 'raw-data' | 'entity-map' | 'pipeline' | 'blog';
+export type TabId = 'reddit' | 'raw-data' | 'entity-map' | 'pipeline' | 'blog' | 'blog-refresh' | 'webops';
 
 export interface ToastMessage {
   id: string;

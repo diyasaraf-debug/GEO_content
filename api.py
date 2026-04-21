@@ -227,18 +227,23 @@ def list_research_with_queries(
         params + [limit, offset],
     ).fetchall()
 
+    # Fetch all queries for this page in one query instead of N separate queries
+    research_ids = [r["id"] for r in research_rows]
+    queries_by_rid: dict = {r["id"]: [] for r in research_rows}
+    if research_ids:
+        placeholders = ",".join("?" * len(research_ids))
+        for q in conn.execute(
+            f"SELECT * FROM queries WHERE research_id IN ({placeholders}) AND status != 'evaluating' ORDER BY research_id, id",
+            research_ids,
+        ).fetchall():
+            qd = row_to_dict(q)
+            queries_by_rid.setdefault(qd["research_id"], []).append(qd)
+
     result = []
     for r in research_rows:
         rd = row_to_dict(r)
-        queries = conn.execute(
-            "SELECT * FROM queries WHERE research_id = ? AND status != 'evaluating' ORDER BY id",
-            (r["id"],),
-        ).fetchall()
-
-        # Flatten: list of all queries for this research row (excluding evaluating)
-        all_queries = [row_to_dict(q) for q in queries]
-        rd["queries"] = all_queries
-        rd["query_count"] = len(all_queries)
+        rd["queries"] = queries_by_rid.get(r["id"], [])
+        rd["query_count"] = len(rd["queries"])
         result.append(rd)
 
     conn.close()
@@ -1232,6 +1237,63 @@ def get_subreddit_posts(name: str, limit: int = 20, offset: int = 0):
         posts.append(d)
 
     return {"subreddit": name, "total": total, "posts": posts}
+
+
+# ── Blog Topics (Blog.csv) ─────────────────────────────────────────────────
+
+import csv as _csv
+from blog.clean_title import clean_title, should_skip
+
+BLOG_CSV_PATH = Path(os.environ.get("BLOG_CSV_PATH", "data-sources/Blog.csv"))
+
+
+@app.get("/api/blog-topics")
+def get_blog_topics(
+    brand: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    """Return cleaned, generation-ready blog topics from Blog.csv.
+
+    Applies the same cleaning contract as generate_blog.py: skip non-Indian
+    languages, strip competitor brand names / marketplace refs / promo phrases,
+    drop titles that collapse to <10 chars after cleaning, and deduplicate.
+    """
+    if not BLOG_CSV_PATH.exists():
+        raise HTTPException(status_code=404, detail="Blog.csv not found")
+    rows = []
+    seen = set()
+    with open(BLOG_CSV_PATH, newline="", encoding="utf-8") as f:
+        reader = _csv.DictReader(f)
+        for row in reader:
+            row_brand = row.get("Brand", "").strip()
+            if brand and row_brand.lower() != brand.strip().lower():
+                continue
+            title_raw = row.get("Title", "").strip()
+            if not title_raw or should_skip(title_raw):
+                continue
+            title_cleaned = clean_title(title_raw)
+            if not title_cleaned or len(title_cleaned) < 10:
+                continue
+            dedup_key = (title_cleaned.lower(), row_brand.lower())
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            try:
+                freq = int(row.get("Frequency", 0))
+            except ValueError:
+                freq = 0
+            rows.append({
+                "title": title_cleaned,
+                "title_original": title_raw,
+                "url": row.get("url", "").strip(),
+                "brand": row_brand,
+                "frequency": freq,
+            })
+    rows.sort(key=lambda r: r["frequency"], reverse=True)
+    brands = sorted({r["brand"] for r in rows if r["brand"]})
+    total = len(rows)
+    return {"total": total, "brands": brands, "rows": rows[offset: offset + limit]}
 
 
 # ── Run ────────────────────────────────────────────────────────────────────

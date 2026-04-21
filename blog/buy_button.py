@@ -23,17 +23,35 @@ STOREFRONT_CONFIG = {
         "token": os.environ.get("SHOPIFY_MAMAEARTH_STOREFRONT_TOKEN", ""),
     },
     "Aqualogica": {
-        "domain": os.environ.get("SHOPIFY_AQUALOGICA_STOREFRONT_DOMAIN", ""),
-        "token": os.environ.get("SHOPIFY_AQUALOGICA_STOREFRONT_TOKEN", ""),
+        "domain": "aqualogicaprod.myshopify.com",
+        "token": "2354035e31807788a435209ca8cecc39",
     },
     "BBlunt": {
-        "domain": os.environ.get("SHOPIFY_BBLUNT_STOREFRONT_DOMAIN", ""),
-        "token": os.environ.get("SHOPIFY_BBLUNT_STOREFRONT_TOKEN", ""),
+        "domain": "bblunt-com.myshopify.com",
+        "token": "b029e3a77bfb0fd0afed077c7cac2aa4",
     },
 }
 
 
-def generate_buy_button(brand: str, product_id: str, product_name: str = "") -> str:
+def generate_mamaearth_widget(product_name: str, product_url: str) -> str:
+    """Custom buy widget for Mamaearth (no Shopify Storefront API)."""
+    if not product_url:
+        return ""
+    safe_name = product_name.replace('"', '&quot;')
+    return f"""<!-- Mamaearth Product: {safe_name} -->
+<div style='margin-bottom:40px;padding:20px;border:1px solid #e8e0d8;border-radius:8px;background:#fdfaf7;display:flex;align-items:center;justify-content:space-between;gap:16px;'>
+  <div style='flex:1;'>
+    <p style='margin:0 0 4px;font-size:13px;color:#888;font-weight:500;text-transform:uppercase;letter-spacing:.04em;'>Mamaearth</p>
+    <p style='margin:0;font-size:15px;font-weight:600;color:#1a1a2e;'>{safe_name}</p>
+  </div>
+  <a href='{product_url}' target='_blank' rel='noopener noreferrer'
+     style='display:inline-block;padding:10px 20px;background:#000;color:#fff;font-size:13px;font-weight:600;text-decoration:none;border-radius:4px;white-space:nowrap;'>
+    Shop Now
+  </a>
+</div>"""
+
+
+def generate_buy_button(brand: str, product_id: str, product_name: str = "", product_url: str = "") -> str:
     """Generate Shopify Buy Button widget HTML.
 
     Uses The Derma Co layout config as standard for all brands:
@@ -45,6 +63,9 @@ def generate_buy_button(brand: str, product_id: str, product_name: str = "") -> 
 
     Only domain + token + product_id change per brand.
     """
+    if brand == "Mamaearth":
+        return generate_mamaearth_widget(product_name, product_url)
+
     config = STOREFRONT_CONFIG.get(brand, {})
     domain = config.get("domain", "")
     token = config.get("token", "")
@@ -173,15 +194,23 @@ def generate_buy_buttons_for_products(brand: str, products: list) -> str:
     """
     parts = []
     for p in products:
+        name = p.get("name", "")
+        url = p.get("url", "")
+
+        if brand == "Mamaearth":
+            widget = generate_mamaearth_widget(name, url)
+            if widget:
+                parts.append(widget)
+            continue
+
         pid = p.get("shopify_product_id", "")
         if not pid:
-            # Try to extract from URL
             import re
-            match = re.search(r"/products/(\d+)", p.get("url", ""))
+            match = re.search(r"/products/(\d+)", url)
             if match:
                 pid = match.group(1)
         if pid:
-            widget = generate_buy_button(brand, pid, p.get("name", ""))
+            widget = generate_buy_button(brand, pid, name, url)
             if widget:
                 parts.append(widget)
     return "\n\n".join(parts)

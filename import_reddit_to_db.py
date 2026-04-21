@@ -2,7 +2,7 @@
 """
 Import Reddit CSV files into the SQLite DB.
 
-Reads all CSVs from Reddits/ and outputs/reddit/, groups comments per post,
+Reads all CSVs from data-sources/reddit-scrapes/ and outputs/reddit/, groups comments per post,
 and upserts into the reddit_posts table. Handles both old (9-col) and new (16-col) formats.
 
 Usage:
@@ -168,7 +168,7 @@ def main():
         CREATE INDEX IF NOT EXISTS idx_reddit_posts_subreddit ON reddit_posts(subreddit);
     """)
 
-    csv_dirs = [ROOT / "Reddits", ROOT / "outputs" / "reddit"]
+    csv_dirs = [ROOT / "data-sources" / "reddit-scrapes", ROOT / "outputs" / "reddit"]
     all_csvs = []
     for d in csv_dirs:
         if d.exists():

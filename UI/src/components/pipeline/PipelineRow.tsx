@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Check, X, Send, Code2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Check, X, Send, Code2, ExternalLink } from 'lucide-react';
 
 const brandColors: Record<string, string> = {
   Mamaearth: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -101,6 +101,18 @@ export default function PipelineRow({ researchId, en, hinglish, date, onUpdate, 
           <span className={`text-2xs font-medium px-2 py-0.5 rounded-full ${statusStyles[status] || 'text-editorial-muted bg-cream-dark'}`}>
             {status.replace(/_/g, ' ')}
           </span>
+          {primary.published_url && (
+            <a
+              href={primary.published_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="flex items-center gap-1 text-2xs font-medium text-blue-600 hover:text-blue-800 hover:underline px-2 py-0.5 rounded bg-blue-50"
+              title={primary.published_url}
+            >
+              <ExternalLink size={10} /> View live
+            </a>
+          )}
         </div>
       </div>
 
@@ -181,6 +193,17 @@ function AnswerPane({
       <div className="flex items-center justify-between mb-3">
         <span className="section-label text-2xs">{label}</span>
         <div className="flex items-center gap-2">
+          {answer.published_url && (
+            <a
+              href={answer.published_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 text-2xs font-medium text-blue-600 hover:text-blue-800 hover:underline"
+              title={answer.published_url}
+            >
+              <ExternalLink size={11} /> View live
+            </a>
+          )}
           <button
             onClick={() => onViewSchema(answer.id)}
             className="flex items-center gap-1 text-2xs text-editorial-muted hover:text-navy"

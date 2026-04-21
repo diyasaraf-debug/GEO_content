@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, RefreshCw, Save, Search, X, Eye, Code2, FileJson } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, RefreshCw, Save, Search, X, Eye, Code2, FileJson, Lightbulb, FileText } from 'lucide-react';
 import { fetchBlogPosts, fetchBlogPost, approveBlogPost, rejectBlogPost, updateBlogPost, syncBlogTranslations } from '../../lib/api';
 import type { ToastMessage } from '../../types';
 import Toast from '../shared/Toast';
@@ -29,8 +29,11 @@ const brandColors: Record<string, string> = {
 
 const BRANDS = ['Mamaearth', "Dr. Sheth's", 'The Derma Co', 'Aqualogica'];
 
+type BlogSubTab = 'generated' | 'ideas';
+
 export default function BlogTab() {
   const [selectedBlogId, setSelectedBlogId] = useState<number | null>(null);
+  const [subTab, setSubTab] = useState<BlogSubTab>('generated');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const addToast = useCallback((type: 'success' | 'error', message: string) => {
     const id = Math.random().toString(36).slice(2);
@@ -45,10 +48,136 @@ export default function BlogTab() {
       {selectedBlogId ? (
         <DetailView blogId={selectedBlogId} addToast={addToast} onBack={() => setSelectedBlogId(null)} />
       ) : (
-        <TopicsView addToast={addToast} onSelectBlog={setSelectedBlogId} />
+        <>
+          <div className="flex items-center gap-1 mb-6 border-b border-cream-border">
+            <button
+              onClick={() => setSubTab('generated')}
+              className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium border-b-2 -mb-px transition-colors ${subTab === 'generated' ? 'border-rust text-rust' : 'border-transparent text-editorial-muted hover:text-navy'}`}
+            >
+              <FileText size={13} />Generated Blogs
+            </button>
+            <button
+              onClick={() => setSubTab('ideas')}
+              className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium border-b-2 -mb-px transition-colors ${subTab === 'ideas' ? 'border-rust text-rust' : 'border-transparent text-editorial-muted hover:text-navy'}`}
+            >
+              <Lightbulb size={13} />Topic Ideas
+            </button>
+          </div>
+          {subTab === 'generated'
+            ? <TopicsView addToast={addToast} onSelectBlog={setSelectedBlogId} />
+            : <TopicIdeasView />}
+        </>
       )}
       <Toast toasts={toasts} onDismiss={dismissToast} />
     </div>
+  );
+}
+
+
+// ── Topic Ideas from Blog.csv ────────────────────────────────────────────
+
+const CSV_BRANDS = ['The derma co', 'Dr sheth', 'Aqualogica', 'BBlunt', 'Mamaearth'];
+
+function TopicIdeasView() {
+  const [rows, setRows] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [brands, setBrands] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filterBrand, setFilterBrand] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: '500', offset: '0' });
+      if (filterBrand) params.set('brand', filterBrand);
+      const d = await fetch(`${API_BASE}/blog-topics?${params}`, { cache: 'no-store' }).then((r) => r.json());
+      setRows(d.rows ?? []);
+      setTotal(d.total ?? 0);
+      setBrands(d.brands ?? []);
+    } catch { /* ignore */ }
+    setLoading(false);
+  }, [filterBrand]);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setPage(0); }, [filterBrand, search]);
+
+  const filtered = search
+    ? rows.filter((r) => r.title.toLowerCase().includes(search.toLowerCase()))
+    : rows;
+  const totalPages = Math.ceil(filtered.length / pageSize) || 1;
+  const slice = filtered.slice(page * pageSize, page * pageSize + pageSize);
+
+  return (
+    <>
+      <div className="flex items-start justify-between mb-5">
+        <div>
+          <p className="section-label mb-1">Blog Module</p>
+          <h2 className="editorial-heading text-2xl">Topic Ideas</h2>
+        </div>
+      </div>
+      <div className="flex items-center gap-3 mb-4">
+        <div className="relative flex-1 max-w-xs">
+          <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-editorial-muted/50" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search topics…"
+            className="w-full pl-7 pr-3 py-1.5 text-xs border border-cream-border rounded bg-cream focus:outline-none focus:ring-1 focus:ring-rust/30"
+          />
+          {search && <button onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-editorial-muted/40 hover:text-editorial-muted"><X size={11} /></button>}
+        </div>
+        <select value={filterBrand} onChange={(e) => setFilterBrand(e.target.value)} className="text-xs px-2.5 py-1.5 border border-cream-border rounded bg-cream">
+          <option value="">All brands</option>
+          {brands.map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+        <span className="text-xs text-editorial-muted">{filtered.length} topics</span>
+        <div className="flex items-center gap-1.5 ml-auto">
+          <button onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0} className="p-1 border border-cream-border rounded text-editorial-muted hover:text-navy disabled:opacity-30"><ChevronLeft size={14} /></button>
+          <span className="text-xs text-editorial-muted w-20 text-center">Page {page + 1} of {totalPages}</span>
+          <button onClick={() => setPage(Math.min(totalPages - 1, page + 1))} disabled={page >= totalPages - 1} className="p-1 border border-cream-border rounded text-editorial-muted hover:text-navy disabled:opacity-30"><ChevronRight size={14} /></button>
+        </div>
+      </div>
+
+      {loading ? <div className="py-16 text-center text-editorial-muted text-sm">Loading…</div>
+      : slice.length === 0 ? <div className="py-16 text-center text-editorial-muted border border-cream-border rounded text-sm">No topics found.</div>
+      : (
+        <div className="border border-cream-border rounded overflow-auto" style={{ maxHeight: 'calc(100vh - 260px)' }}>
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="sticky top-0 z-10">
+              <tr className="bg-cream-dark">
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-10">#</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border" style={{ minWidth: 360 }}>Title</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-28">Brand</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-20">Freq</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-cream-border w-16">Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {slice.map((r, i) => (
+                <tr key={i} className="border-b border-cream-border/60 hover:bg-cream-dark/20">
+                  <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50">{page * pageSize + i + 1}</td>
+                  <td className="px-3 py-2 border-r border-cream-border/50 text-navy font-medium">{r.title}</td>
+                  <td className="px-3 py-2 border-r border-cream-border/50">
+                    <span className={`text-2xs font-medium ${(brandColors[r.brand] ?? 'text-editorial-muted').split(' ')[0]}`}>{r.brand}</span>
+                  </td>
+                  <td className="px-3 py-2 border-r border-cream-border/50 text-editorial-text font-semibold">{r.frequency}</td>
+                  <td className="px-3 py-2">
+                    {r.url ? (
+                      <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-rust hover:underline flex items-center gap-0.5">
+                        <ExternalLink size={11} />
+                      </a>
+                    ) : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -155,7 +284,39 @@ function TopicsView({ addToast, onSelectBlog }: {
                   </td>
                   <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50">{formatDate(b.created_at)}</td>
                   <td className="px-3 py-2">
-                    <button onClick={() => onSelectBlog(b.id)} className="text-2xs text-rust font-medium hover:underline">View</button>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button onClick={() => onSelectBlog(b.id)} className="text-2xs text-rust font-medium hover:underline">View</button>
+                      {(b.published_url_en || b.published_url) && (
+                        <a
+                          href={b.published_url_en || b.published_url}
+                          target="_blank" rel="noopener noreferrer"
+                          className="flex items-center gap-0.5 text-2xs font-medium text-blue-600 hover:text-blue-800 hover:underline bg-blue-50 px-1.5 py-0.5 rounded"
+                          title={b.published_url_en || b.published_url}
+                        >
+                          <ExternalLink size={9} /> EN
+                        </a>
+                      )}
+                      {b.published_url_hinglish && (
+                        <a
+                          href={b.published_url_hinglish}
+                          target="_blank" rel="noopener noreferrer"
+                          className="flex items-center gap-0.5 text-2xs font-medium text-violet-600 hover:text-violet-800 hover:underline bg-violet-50 px-1.5 py-0.5 rounded"
+                          title={b.published_url_hinglish}
+                        >
+                          <ExternalLink size={9} /> HI
+                        </a>
+                      )}
+                      {b.published_url_hindi && (
+                        <a
+                          href={b.published_url_hindi}
+                          target="_blank" rel="noopener noreferrer"
+                          className="flex items-center gap-0.5 text-2xs font-medium text-emerald-600 hover:text-emerald-800 hover:underline bg-emerald-50 px-1.5 py-0.5 rounded"
+                          title={b.published_url_hindi}
+                        >
+                          <ExternalLink size={9} /> हि
+                        </a>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -235,10 +396,31 @@ function DetailView({ blogId, addToast, onBack }: {
 
       {/* Header */}
       <div className="border border-cream-border rounded p-5 mb-4">
-        <div className="flex items-center gap-3 mb-2">
+        <div className="flex items-center gap-3 mb-2 flex-wrap">
           <span className={`text-xs font-medium px-2 py-0.5 rounded border ${brandColors[blog.brand] || 'text-editorial-muted'}`}>{blog.brand}</span>
           <span className={`text-2xs px-1.5 py-0.5 rounded ${statusColors[blog.status] || 'bg-gray-100'}`}>{(blog.status || '').replace('_', ' ')}</span>
           <span className="text-2xs text-editorial-muted">{formatDate(blog.created_at)}</span>
+          {(blog.published_url_en || blog.published_url) && (
+            <a href={blog.published_url_en || blog.published_url} target="_blank" rel="noopener noreferrer"
+              className="flex items-center gap-1 text-2xs font-medium text-blue-600 hover:text-blue-800 hover:underline bg-blue-50 px-2 py-0.5 rounded"
+              title={blog.published_url_en || blog.published_url}>
+              <ExternalLink size={11} /> English live
+            </a>
+          )}
+          {blog.published_url_hinglish && (
+            <a href={blog.published_url_hinglish} target="_blank" rel="noopener noreferrer"
+              className="flex items-center gap-1 text-2xs font-medium text-violet-600 hover:text-violet-800 hover:underline bg-violet-50 px-2 py-0.5 rounded"
+              title={blog.published_url_hinglish}>
+              <ExternalLink size={11} /> Hinglish live
+            </a>
+          )}
+          {blog.published_url_hindi && (
+            <a href={blog.published_url_hindi} target="_blank" rel="noopener noreferrer"
+              className="flex items-center gap-1 text-2xs font-medium text-emerald-600 hover:text-emerald-800 hover:underline bg-emerald-50 px-2 py-0.5 rounded"
+              title={blog.published_url_hindi}>
+              <ExternalLink size={11} /> Hindi live
+            </a>
+          )}
         </div>
         <h3 className="text-xl font-serif font-bold text-navy mb-1">{blog.title_cleaned}</h3>
         {blog.seo_slug && <p className="text-xs text-editorial-muted">/blog/{blog.seo_slug}</p>}
@@ -253,6 +435,7 @@ function DetailView({ blogId, addToast, onBack }: {
         selectedProducts={selectedProducts}
         onChangeProducts={setSelectedProducts}
         blogId={blogId}
+        blogBrand={blog.brand}
         addToast={addToast}
       />
 
@@ -338,13 +521,14 @@ function DetailView({ blogId, addToast, onBack }: {
 
 // ── Product Selector ──────────────────────────────────────────────────────
 
-function ProductSelector({ selectedProducts, onChangeProducts, blogId, addToast }: {
+function ProductSelector({ selectedProducts, onChangeProducts, blogId, blogBrand, addToast }: {
   selectedProducts: string[];
   onChangeProducts: (p: string[]) => void;
   blogId: number;
+  blogBrand: string;
   addToast: (t: 'success' | 'error', m: string) => void;
 }) {
-  const [activeBrand, setActiveBrand] = useState(BRANDS[0]);
+  const [activeBrand, setActiveBrand] = useState(BRANDS.includes(blogBrand) ? blogBrand : BRANDS[0]);
   const [products, setProducts] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [loadingProducts, setLoadingProducts] = useState(false);
@@ -389,7 +573,10 @@ function ProductSelector({ selectedProducts, onChangeProducts, blogId, addToast 
   return (
     <div className="border border-cream-border rounded p-4">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-xs font-semibold text-editorial-text">Products Recommended</span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-editorial-text">Products Recommended</span>
+          <span className={`text-2xs font-medium px-1.5 py-0.5 rounded border ${brandColors[blogBrand] || 'text-editorial-muted border-cream-border'}`}>{blogBrand}</span>
+        </div>
         <div className="flex items-center gap-2">
           <span className="text-2xs text-editorial-muted">{selectedProducts.length} selected</span>
           <button onClick={handleSaveProducts} disabled={saving}

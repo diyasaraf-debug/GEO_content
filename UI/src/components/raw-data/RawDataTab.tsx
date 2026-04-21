@@ -28,7 +28,7 @@ export default function RawDataTab() {
   const [filterEntity, setFilterEntity] = useState('');
   const [filterDateFrom, setFilterDateFrom] = useState('');
   const [filterDateTo, setFilterDateTo] = useState('');
-  const pageSize = 100;
+  const pageSize = activeTable === 'queries' ? 20 : 100;
 
   const addToast = useCallback((type: 'success' | 'error', message: string) => {
     const id = Math.random().toString(36).slice(2);

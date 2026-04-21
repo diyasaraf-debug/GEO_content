@@ -34,21 +34,80 @@ PROMO_PATTERNS = [
     r"cash\s+on\s+delivery",
 ]
 
+# Leading promotional openers ("Buy X", "Shop For X", "Order X", "Get X")
+# Only strip when the title still has substantive content after them.
+PROMO_OPENER_PATTERN = re.compile(
+    r"^\s*(buy|shop\s+for|shop|order|get)\s+",
+    flags=re.IGNORECASE,
+)
+
+# Bare domain suffixes anywhere in the title — e.g. "fitgood360.com"
+DOMAIN_PATTERN = re.compile(
+    r"\b[\w-]+\.(?:com|in|org|co|net|io|app|store)\b",
+    flags=re.IGNORECASE,
+)
+
+# Trailing source attribution: " - X" or " | X" at the end of a title.
+# Requires whitespace around the separator so compound words like
+# "Acne-Prone" aren't split. Only strips when X is short (≤3 words) or
+# contains a domain — protects legitimate tails like "- Benefits".
+SOURCE_ATTR_PATTERN = re.compile(r"\s+[-|]\s+([^-|]+?)\s*$")
+
+# Google Search scrape boilerplate in multiple languages (Devanagari Hindi +
+# English). Appears at the end of titles scraped from search results.
+SEARCH_BOILERPLATE_PATTERNS = [
+    r"यह\s*लिंक\s*नए\s*टैब\s*में\s*खुलेगा\.?",  # Hindi: "this link will open in a new tab"
+    r"this\s+link\s+will\s+open\s+in\s+a\s+new\s+tab\.?",
+    r"opens\s+in\s+(a\s+)?new\s+(tab|window)\.?",
+]
+
+# Trailing ellipsis / truncation artifacts: "...", " ....", ". …", etc.
+TRAILING_ELLIPSIS_PATTERN = re.compile(r"[\s.]*(?:\.{2,}|…)\s*$")
+
 # Non-Indian languages to skip
 SKIP_LANGUAGES = {"ja", "zh", "es", "fr", "de", "ru", "pt", "ar", "ko", "tr", "pl", "nl", "sv"}
+
+
+def _strip_trailing_source_attribution(title: str) -> str:
+    """Strip " - SourceName" / " | SourceName" at the end when it looks like
+    source attribution (≤3 words or contains a domain). SEO scrapes commonly
+    end with publisher names (e.g. "... - InStyle", "... - Deyga Organics").
+    """
+    match = SOURCE_ATTR_PATTERN.search(title)
+    if not match:
+        return title
+    trailing = match.group(1).strip()
+    word_count = len(trailing.split())
+    has_domain = bool(DOMAIN_PATTERN.search(trailing))
+    if word_count <= 3 or has_domain:
+        return title[: match.start()].rstrip()
+    return title
 
 
 def clean_title(title: str) -> str:
     """Clean a blog title for content generation.
 
-    Removes brand names, marketplace refs, promotional phrases.
-    Replaces 'expert(s)' with 'dermatologist(s)'.
-    Updates year references to 2026.
+    Removes brand names, competitor/source attribution, marketplace refs,
+    promotional phrases, and bare domains. Replaces 'expert(s)' with
+    'dermatologist(s)'. Updates year references to 2026.
     """
     if not title:
         return ""
 
     cleaned = title
+
+    # Remove URL fragments (full URLs)
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
+
+    # Remove bare domain tokens anywhere (fitgood360.com, example.in, etc.)
+    cleaned = DOMAIN_PATTERN.sub("", cleaned)
+
+    # Remove search-engine boilerplate (Hindi + English variants)
+    for pattern in SEARCH_BOILERPLATE_PATTERNS:
+        cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
+
+    # Remove trailing ellipsis / truncation markers
+    cleaned = TRAILING_ELLIPSIS_PATTERN.sub("", cleaned)
 
     # Remove brand names
     for brand in BRAND_NAMES:
@@ -62,14 +121,27 @@ def clean_title(title: str) -> str:
     for pattern in PROMO_PATTERNS:
         cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
 
+    # Strip leading promotional openers ("Buy X", "Shop For X", etc.)
+    # Loop to handle "Shop Buy ..." style stacking.
+    for _ in range(3):
+        new = PROMO_OPENER_PATTERN.sub("", cleaned)
+        if new == cleaned:
+            break
+        cleaned = new
+
     # Replace expert(s) with dermatologist(s)
     cleaned = re.sub(r"\bexperts?\b", lambda m: "dermatologists" if m.group().endswith("s") else "dermatologist", cleaned, flags=re.IGNORECASE)
 
     # Update year references to 2026
     cleaned = re.sub(r"\b20(2[0-5]|1\d)\b", "2026", cleaned)
 
-    # Remove URL fragments
-    cleaned = re.sub(r"https?://\S+", "", cleaned)
+    # Strip trailing source attribution ("- Deyga Organics", "| InStyle", etc.)
+    # Loop because chained attributions exist ("... - Brand - Site.com").
+    for _ in range(3):
+        new = _strip_trailing_source_attribution(cleaned)
+        if new == cleaned:
+            break
+        cleaned = new
 
     # Remove trailing separators and clean whitespace
     cleaned = re.sub(r"\s*[-|:]\s*$", "", cleaned)

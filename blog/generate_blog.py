@@ -97,7 +97,7 @@ PRODUCT MENTIONS:
   ✅ "For oily skin in humid weather, a gel-based option like
      [Product Name](url) absorbs quickly without leaving residue."
   ❌ "Try our amazing Product Name! It's great for all skin types!"
-- For listicle posts: recommend from any of our brands
+- Only recommend products from {brand} — never from other brands
 - Never first-person brand voice ("At Brand, we...")
 
 CITATIONS - MANDATORY:
@@ -211,8 +211,41 @@ Return JSON:
 {
   "blog_html": "full Hindi HTML",
   "meta_title": "Hindi meta title (max 60 chars)",
-  "meta_description": "Hindi meta description (max 155 chars)"
+  "meta_description": "Hindi meta description (max 155 chars)",
+  "faqs": [{"question": "Hindi question", "answer": "Hindi answer"}]
 }
+
+The faqs array must be the FAQ section translated into Hindi Devanagari script,
+matching the same questions in the same order as the English original.
+"""
+
+HINGLISH_BLOG_PROMPT = """Convert this English blog post into Hinglish (Roman script only, no Devanagari).
+
+Hinglish = natural Hindi-English mix like someone explaining on WhatsApp.
+NOT formal Hindi transliterated to Roman.
+
+Rules:
+- Roman script only — no Devanagari characters anywhere
+- Keep ALL HTML structure: H2, H3, tables, lists, links, FAQ section
+- Keep numbers, percentages, prices (₹) exactly
+- Keep doctor names, journal names, brand names, product names in English
+- Keep URLs as-is
+- Natural Hinglish tone: "Garmi mein sunscreen chipchipa kyun lagta hai?"
+- Common Hindi words to use: kaise, kya, toh, hai, hota, zyada, asaan,
+  zaroorat, pehle, baad mein, bilkul, seedha
+- English terms to keep as-is: sunscreen, routine, serum, SPF, moisturiser,
+  breakout, acne, actives, cleanser, dermatologist
+
+Return JSON:
+{
+  "blog_html": "full Hinglish HTML",
+  "meta_title": "Hinglish meta title (max 60 chars)",
+  "meta_description": "Hinglish meta description (max 155 chars)",
+  "faqs": [{"question": "Hinglish question", "answer": "Hinglish answer"}]
+}
+
+The faqs array must be the FAQ section in Hinglish Roman script,
+matching the same questions in the same order as the English original.
 """
 
 
@@ -371,20 +404,18 @@ def generate_blog(
 
 
 def generate_hinglish_blog(blog_html: str, model: str = MODEL) -> Dict:
-    """Generate Hinglish version of the blog."""
-    from generate_hinglish_answers import HINGLISH_INSTRUCTIONS, configure_genai
+    """Generate Hinglish version of the blog (Roman script, with meta + faqs)."""
     configure_genai()
 
-    m = genai.GenerativeModel(model, system_instruction=HINGLISH_INSTRUCTIONS)
+    m = genai.GenerativeModel(model, system_instruction=HINGLISH_BLOG_PROMPT)
     response = m.generate_content(
-        json.dumps({"english_answer": {"title": "", "answer": blog_html, "brand": ""}}, ensure_ascii=False),
+        json.dumps({"blog_html_en": blog_html}, ensure_ascii=False),
         generation_config=genai.GenerationConfig(temperature=0.4, response_mime_type="application/json"),
     )
     text = (response.text or "").strip()
     if text.startswith("```"):
         text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     result = json.loads(text)
-    # Handle list response
     if isinstance(result, list):
         result = result[0] if result else {}
     return result
@@ -500,6 +531,10 @@ def generate_blog_schema(
             "height": "576",
         }
 
+    if blog_html:
+        import re as _re
+        schema["articleBody"] = _re.sub(r"<[^>]+>", " ", blog_html).strip()
+
     # Embed FAQPage
     if faqs:
         schema["hasPart"] = {
@@ -527,7 +562,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Generate blog posts from Blog.csv.")
     parser.add_argument("--limit", type=int, default=3, help="Max blogs to generate.")
     parser.add_argument("--db-path", default=DB_PATH)
-    parser.add_argument("--csv-path", default=str(ROOT / "Blog.csv"))
+    parser.add_argument("--csv-path", default=str(ROOT / "data-sources" / "Blog.csv"))
     parser.add_argument("--model", default=MODEL)
     return parser.parse_args()
 
@@ -671,16 +706,18 @@ def main():
             print(f"ERROR: {e}")
 
         # Hinglish
+        hi_result: Dict = {}
         print("  Generating Hinglish...", end=" ", flush=True)
         try:
             hi_result = generate_hinglish_blog(blog_html, args.model)
-            blog_html_hinglish = hi_result.get("answer", hi_result.get("blog_html", ""))
+            blog_html_hinglish = hi_result.get("blog_html", "")
             print("OK")
         except Exception as e:
             blog_html_hinglish = ""
             print(f"ERROR: {e}")
 
         # Hindi
+        hindi_result: Dict = {}
         print("  Generating Hindi...", end=" ", flush=True)
         try:
             hindi_result = generate_hindi_blog(blog_html, args.model)
@@ -690,13 +727,25 @@ def main():
             blog_html_hindi = ""
             print(f"ERROR: {e}")
 
-        # Schemas for all 3 languages (image_url empty until published)
-        schema_en = generate_blog_schema(title_cleaned, blog_html, faqs, meta_description, seo_slug,
-                                         keywords=focus_keyword, language="en")
-        schema_hi = generate_blog_schema(title_cleaned, blog_html_hinglish, faqs, meta_description, seo_slug,
-                                         keywords=focus_keyword, language="hinglish") if blog_html_hinglish else ""
-        schema_hindi = generate_blog_schema(title_cleaned, blog_html_hindi, faqs, meta_description, seo_slug,
-                                            keywords=focus_keyword, language="hi") if blog_html_hindi else ""
+        # Schemas — each in its own language
+        schema_en = generate_blog_schema(
+            title_cleaned, blog_html, faqs, meta_description, seo_slug,
+            keywords=focus_keyword, language="en",
+        )
+        schema_hi = generate_blog_schema(
+            hi_result.get("meta_title", title_cleaned),
+            blog_html_hinglish,
+            hi_result.get("faqs", faqs),
+            hi_result.get("meta_description", meta_description),
+            seo_slug, keywords=focus_keyword, language="hinglish",
+        ) if blog_html_hinglish else ""
+        schema_hindi = generate_blog_schema(
+            hindi_result.get("meta_title", title_cleaned),
+            blog_html_hindi,
+            hindi_result.get("faqs", faqs),
+            hindi_result.get("meta_description", meta_description),
+            seo_slug, keywords=focus_keyword, language="hi",
+        ) if blog_html_hindi else ""
 
         # Insert
         conn.execute(
@@ -705,8 +754,12 @@ def main():
                 blog_html_en, blog_html_hinglish, blog_html_hindi, faqs_json,
                 products_json, seo_slug, meta_title, meta_description,
                 focus_keyword, schema_jsonld, schema_jsonld_en, schema_jsonld_hinglish,
-                schema_jsonld_hindi, image_base64, image_filename, status)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review')""",
+                schema_jsonld_hindi, image_base64, image_filename,
+                meta_title_hinglish, meta_description_hinglish, faqs_json_hinglish,
+                meta_title_hindi, meta_description_hindi, faqs_json_hindi,
+                status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       ?, ?, ?, ?, ?, ?, 'pending_review')""",
             (
                 title_original, title_cleaned, row.get("url", ""), brand, frequency,
                 blog_html, blog_html_hinglish, blog_html_hindi,
@@ -715,6 +768,12 @@ def main():
                 seo_slug, meta_title, meta_description, focus_keyword,
                 schema_en, schema_en, schema_hi, schema_hindi,
                 image_b64, image_filename,
+                hi_result.get("meta_title", ""),
+                hi_result.get("meta_description", ""),
+                json.dumps(hi_result.get("faqs", []), ensure_ascii=False),
+                hindi_result.get("meta_title", ""),
+                hindi_result.get("meta_description", ""),
+                json.dumps(hindi_result.get("faqs", []), ensure_ascii=False),
             ),
         )
         conn.commit()

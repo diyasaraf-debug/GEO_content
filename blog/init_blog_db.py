@@ -44,6 +44,19 @@ _MIGRATIONS = [
     "ALTER TABLE blog_posts ADD COLUMN image_base64 TEXT",
     "ALTER TABLE blog_posts ADD COLUMN image_filename TEXT",
     "ALTER TABLE blog_posts ADD COLUMN image_cdn_url TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN meta_title_hinglish TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN meta_description_hinglish TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN faqs_json_hinglish TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN meta_title_hindi TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN meta_description_hindi TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN faqs_json_hindi TEXT",
+    # Per-language publish URLs (Option A1: same Shopify blog, slug suffix per lang)
+    "ALTER TABLE blog_posts ADD COLUMN published_url_en TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN published_url_hinglish TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN published_url_hindi TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN shopify_article_id_en TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN shopify_article_id_hinglish TEXT",
+    "ALTER TABLE blog_posts ADD COLUMN shopify_article_id_hindi TEXT",
 ]
 
 

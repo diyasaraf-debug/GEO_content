@@ -1,4 +1,4 @@
-import { Radio, Database, Map, Send, FileText } from 'lucide-react';
+import { Radio, Database, Map, Send, FileText, Rss, Store } from 'lucide-react';
 import type { TabId } from '../../types';
 
 interface Tab {
@@ -14,6 +14,8 @@ const TABS: Tab[] = [
   { id: 'entity-map', label: 'Entity Map', sublabel: 'Coverage matrix & graph', icon: Map },
   { id: 'pipeline', label: 'Pipeline', sublabel: 'Answers & publishing', icon: Send },
   { id: 'blog', label: 'Blog', sublabel: 'Topics & publishing', icon: FileText },
+  { id: 'blog-refresh', label: 'Blog Refresh', sublabel: 'Republish date daily', icon: Rss },
+  { id: 'webops', label: 'WebOps', sublabel: 'Shopify catalog ops', icon: Store },
 ];
 
 interface Props {
