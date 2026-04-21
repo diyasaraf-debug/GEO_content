@@ -1,0 +1,12 @@
+{
+  "name": "contentus-webops",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Contentus WebOps — Shopify catalog/SEO operations dashboard.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.ts",
+    "lint": "echo \"Linting not configured yet\"",
+    "test": "echo \"Tests not configured yet\""
+  }
+}

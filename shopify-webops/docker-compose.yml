@@ -1,0 +1,25 @@
+version: "3.9"
+
+services:
+  webops-dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      SQLITE_PATH: "/app/storage/webops.db"
+      SHOPIFY_STORE_DOMAIN: "${SHOPIFY_STORE_DOMAIN:-}"
+      SHOPIFY_ADMIN_ACCESS_TOKEN: "${SHOPIFY_ADMIN_ACCESS_TOKEN:-}"
+      SHOPIFY_API_VERSION: "${SHOPIFY_API_VERSION:-2025-10}"
+      SHOPIFY_WEBHOOK_SECRET: "${SHOPIFY_WEBHOOK_SECRET:-}"
+      GOOGLE_APPLICATION_CREDENTIALS: "${GOOGLE_APPLICATION_CREDENTIALS:-/app/creds/gemini.json}"
+      GEMINI_MODEL: "${GEMINI_MODEL:-gemini-2.5-pro-preview}"
+      GEMINI_FLASH_MODEL: "${GEMINI_FLASH_MODEL:-gemini-2.5-flash}"
+      GEMINI_TIMEOUT_MS: "${GEMINI_TIMEOUT_MS:-4000}"
+    volumes:
+      - ./storage:/app/storage
+      - ${GOOGLE_APPLICATION_CREDENTIALS:-/tmp/nonexistent}:/app/creds/gemini.json:ro
+    restart: unless-stopped
