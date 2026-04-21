@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, RefreshCw, Save, Search, X, Eye, Code2, FileJson, Lightbulb, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, RefreshCw, Save, Search, X, Eye, Code2, FileJson, Lightbulb, FileText, AlertTriangle } from 'lucide-react';
 import { fetchBlogPosts, fetchBlogPost, approveBlogPost, rejectBlogPost, updateBlogPost, syncBlogTranslations, publishBlog, publishBlogsBulk } from '../../lib/api';
 import type { ToastMessage } from '../../types';
 import Toast from '../shared/Toast';
@@ -311,79 +311,93 @@ function TopicsView({ addToast, onSelectBlog }: {
                 <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-24">Brand</th>
                 <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border" style={{ minWidth: 300 }}>Title</th>
                 <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-28">Slug</th>
-                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-24">Status</th>
-                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-r border-cream-border w-24">Created</th>
-                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-cream-border w-20"></th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-cream-border" style={{ minWidth: 180 }}>Status</th>
+                <th className="px-3 py-2 text-2xs font-semibold text-editorial-muted uppercase border-b border-cream-border w-24">Created</th>
               </tr>
             </thead>
             <tbody>
-              {blogs.map((b) => (
-                <tr key={b.id} className={`border-b border-cream-border/60 hover:bg-cream-dark/20 ${b.status === 'rejected' ? 'opacity-40' : ''}`}>
-                  <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50">{b.id}</td>
-                  <td className="px-3 py-2 border-r border-cream-border/50">
-                    <span className={`text-2xs font-medium ${(brandColors[b.brand] || '').split(' ')[0]}`}>{b.brand}</span>
-                  </td>
-                  <td className="px-3 py-2 border-r border-cream-border/50 text-navy font-medium cursor-pointer hover:underline" onClick={() => onSelectBlog(b.id)}>
-                    {b.title_cleaned || b.title_original}
-                  </td>
-                  <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50 truncate" style={{ maxWidth: 120 }}>{b.seo_slug ? `/${b.seo_slug}` : '-'}</td>
-                  <td className="px-3 py-2 border-r border-cream-border/50">
-                    <select value={b.status || 'pending_review'} onChange={(e) => handleStatusChange(b.id, e.target.value)}
-                      className={`text-2xs px-1 py-0.5 rounded border border-cream-border cursor-pointer focus:outline-none ${statusColors[b.status] || 'bg-gray-100'}`}>
-                      <option value="pending_review">pending review</option>
-                      <option value="approved">approved</option>
-                      <option value="rejected">rejected</option>
-                      {b.status === 'published' && <option value="published">published</option>}
-                    </select>
-                  </td>
-                  <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50">{formatDate(b.created_at)}</td>
-                  <td className="px-3 py-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <button onClick={() => onSelectBlog(b.id)} className="text-2xs text-rust font-medium hover:underline">View</button>
-                      {b.status === 'approved' && !b.published_url && (
-                        <button
-                          onClick={() => handlePublishOne(b.id)}
-                          disabled={publishingIds.has(b.id)}
-                          className="text-2xs font-medium text-blue-600 hover:text-blue-800 hover:underline disabled:opacity-50"
-                          title="Publish 3 language articles to this brand's Shopify"
-                        >
-                          {publishingIds.has(b.id) ? 'Publishing…' : 'Publish'}
-                        </button>
+              {blogs.map((b) => {
+                const liveLangs: Array<{ k: 'en' | 'hinglish' | 'hindi'; label: string; url?: string }> = [
+                  { k: 'en',       label: 'EN', url: b.published_url_en || b.published_url },
+                  { k: 'hinglish', label: 'HI', url: b.published_url_hinglish },
+                  { k: 'hindi',    label: 'हि', url: b.published_url_hindi },
+                ];
+                const liveCount = liveLangs.filter((l) => l.url).length;
+                const isPublished = b.status === 'published';
+                const partial = isPublished && liveCount > 0 && liveCount < 3;
+
+                return (
+                  <tr
+                    key={b.id}
+                    onClick={() => onSelectBlog(b.id)}
+                    className={`border-b border-cream-border/60 hover:bg-cream-dark/30 cursor-pointer transition-colors ${b.status === 'rejected' ? 'opacity-40' : ''}`}
+                  >
+                    <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50">{b.id}</td>
+                    <td className="px-3 py-2 border-r border-cream-border/50">
+                      <span className={`text-2xs font-medium ${(brandColors[b.brand] || '').split(' ')[0]}`}>{b.brand}</span>
+                    </td>
+                    <td className="px-3 py-2 border-r border-cream-border/50 text-navy font-medium">
+                      {b.title_cleaned || b.title_original}
+                    </td>
+                    <td className="px-3 py-2 text-editorial-muted border-r border-cream-border/50 truncate" title={b.seo_slug || ''} style={{ maxWidth: 120 }}>{b.seo_slug ? `/${b.seo_slug}` : '-'}</td>
+                    <td className="px-3 py-2 border-r border-cream-border/50">
+                      {isPublished ? (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-2xs font-medium px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">published</span>
+                          <span className="text-2xs text-editorial-muted whitespace-nowrap">
+                            {liveLangs.map((l, i) => (
+                              <span key={l.k}>
+                                {l.url ? (
+                                  <a
+                                    href={l.url}
+                                    target="_blank" rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+                                    title={l.url}
+                                  >
+                                    {l.label}
+                                  </a>
+                                ) : (
+                                  <span className="text-editorial-muted/40 line-through" title={`${l.label} not published`}>{l.label}</span>
+                                )}
+                                {i < liveLangs.length - 1 && <span className="text-editorial-muted/30 mx-1">·</span>}
+                              </span>
+                            ))}
+                          </span>
+                          {partial && (
+                            <span title="Some language articles didn't publish" className="text-amber-600">
+                              <AlertTriangle size={11} />
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                          <select
+                            value={b.status || 'pending_review'}
+                            onChange={(e) => handleStatusChange(b.id, e.target.value)}
+                            className={`text-2xs px-1.5 py-0.5 rounded border border-cream-border cursor-pointer focus:outline-none ${statusColors[b.status] || 'bg-gray-100'}`}
+                          >
+                            <option value="pending_review">pending review</option>
+                            <option value="approved">approved</option>
+                            <option value="rejected">rejected</option>
+                          </select>
+                          {b.status === 'approved' && !b.published_url && (
+                            <button
+                              onClick={() => handlePublishOne(b.id)}
+                              disabled={publishingIds.has(b.id)}
+                              className="text-2xs font-medium text-white bg-blue-600 hover:bg-blue-700 px-2 py-0.5 rounded disabled:opacity-50 whitespace-nowrap"
+                              title="Publish 3 language articles to this brand's Shopify"
+                            >
+                              {publishingIds.has(b.id) ? 'Publishing…' : 'Publish'}
+                            </button>
+                          )}
+                        </div>
                       )}
-                      {(b.published_url_en || b.published_url) && (
-                        <a
-                          href={b.published_url_en || b.published_url}
-                          target="_blank" rel="noopener noreferrer"
-                          className="flex items-center gap-0.5 text-2xs font-medium text-blue-600 hover:text-blue-800 hover:underline bg-blue-50 px-1.5 py-0.5 rounded"
-                          title={b.published_url_en || b.published_url}
-                        >
-                          <ExternalLink size={9} /> EN
-                        </a>
-                      )}
-                      {b.published_url_hinglish && (
-                        <a
-                          href={b.published_url_hinglish}
-                          target="_blank" rel="noopener noreferrer"
-                          className="flex items-center gap-0.5 text-2xs font-medium text-violet-600 hover:text-violet-800 hover:underline bg-violet-50 px-1.5 py-0.5 rounded"
-                          title={b.published_url_hinglish}
-                        >
-                          <ExternalLink size={9} /> HI
-                        </a>
-                      )}
-                      {b.published_url_hindi && (
-                        <a
-                          href={b.published_url_hindi}
-                          target="_blank" rel="noopener noreferrer"
-                          className="flex items-center gap-0.5 text-2xs font-medium text-emerald-600 hover:text-emerald-800 hover:underline bg-emerald-50 px-1.5 py-0.5 rounded"
-                          title={b.published_url_hindi}
-                        >
-                          <ExternalLink size={9} /> हि
-                        </a>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-3 py-2 text-editorial-muted">{formatDate(b.created_at)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
