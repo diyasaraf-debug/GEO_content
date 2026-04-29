@@ -4,12 +4,30 @@ This document describes the SQLite-backed answer-generation, Hinglish linkage,
 schema generation, and post-approval Shopify-publish components added after the
 slot generation work.
 
+The pipeline now lives in the [pipeline/](../pipeline/) package, organised
+into step-numbered subfolders so the file tree reads as a flowchart:
+
+```
+pipeline/
+  init_db.py
+  cron.py
+  api.py
+  shared/                       cross-step utilities
+  step1_ingest_reddit/
+  step2_classify_posts/
+  step3_generate_queries/
+  step4_research_sources/
+  step5_generate_answer/        EN + Hinglish + FAQ schema + related reading
+  step6_evaluate_quality/
+  step7_publish/                Shopify (Mamaearth uses WordPress instead)
+```
+
 ## Components
 
 ### 1. SQLite bootstrap
 
 File:
-- [init_pipeline_db.py](/Users/diyasaraf/Documents/Claude/Projects/FAQ%20content%20pipeline/init_pipeline_db.py)
+- [pipeline/init_db.py](../pipeline/init_db.py)
 
 Creates:
 - `phase2_understanding`
@@ -22,7 +40,7 @@ Creates:
 ### 2. Answer generation
 
 File:
-- [generate_answers.py](/Users/diyasaraf/Documents/Claude/Projects/FAQ%20content%20pipeline/generate_answers.py)
+- [pipeline/step5_generate_answer/generate_english_answer.py](../pipeline/step5_generate_answer/generate_english_answer.py)
 
 Behavior:
 - reads `slots` where `status='ready_for_answer'`
@@ -34,7 +52,7 @@ Behavior:
 ### 3. Human approval + Shopify publish
 
 File:
-- [publish_shopify.py](/Users/diyasaraf/Documents/Claude/Projects/FAQ%20content%20pipeline/publish_shopify.py)
+- [pipeline/step7_publish/publish_to_shopify.py](../pipeline/step7_publish/publish_to_shopify.py)
 
 Behavior:
 - reads `answers` where `review_status='approved'`
@@ -45,7 +63,7 @@ Behavior:
 ### 4. Hinglish answer generation
 
 File:
-- [generate_hinglish_answers.py](/Users/diyasaraf/Documents/Claude/Projects/FAQ%20content%20pipeline/generate_hinglish_answers.py)
+- [pipeline/step5_generate_answer/generate_hinglish_answer.py](../pipeline/step5_generate_answer/generate_hinglish_answer.py)
 
 Behavior:
 - reads approved English answers
@@ -55,7 +73,7 @@ Behavior:
 ### 5. FAQ schema generation
 
 File:
-- [generate_schema.py](/Users/diyasaraf/Documents/Claude/Projects/FAQ%20content%20pipeline/generate_schema.py)
+- [pipeline/step5_generate_answer/generate_faq_schema.py](../pipeline/step5_generate_answer/generate_faq_schema.py)
 
 Behavior:
 - reads approved answers
@@ -78,13 +96,13 @@ Only `approved` answers should publish.
 ### Initialize DB
 
 ```bash
-python3 init_pipeline_db.py --db-path data/bpc_pipeline.db
+python3 -m pipeline.init_db --db-path data/bpc_pipeline.db
 ```
 
 ### Generate answers
 
 ```bash
-python3 generate_answers.py \
+python3 -m pipeline.step5_generate_answer.generate_english_answer \
   --db-path data/bpc_pipeline.db \
   --service-account /path/to/service-account.json \
   --project your-gcp-project \
@@ -95,7 +113,7 @@ python3 generate_answers.py \
 ### Generate Hinglish versions from approved English answers
 
 ```bash
-python3 generate_hinglish_answers.py \
+python3 -m pipeline.step5_generate_answer.generate_hinglish_answer \
   --db-path data/bpc_pipeline.db \
   --service-account /path/to/service-account.json \
   --project your-gcp-project \
@@ -106,7 +124,7 @@ python3 generate_hinglish_answers.py \
 ### Generate schema for approved answers
 
 ```bash
-python3 generate_schema.py --db-path data/bpc_pipeline.db --limit 10
+python3 -m pipeline.step5_generate_answer.generate_faq_schema --db-path data/bpc_pipeline.db --limit 10
 ```
 
 ### Publish approved answers after schema generation
@@ -116,7 +134,7 @@ export SHOPIFY_STORE_DOMAIN="your-store.myshopify.com"
 export SHOPIFY_ADMIN_ACCESS_TOKEN="shpat_or_custom_app_token"
 export SHOPIFY_BLOG_ID="gid://shopify/Blog/123456789"
 
-python3 publish_shopify.py --db-path data/bpc_pipeline.db --limit 5
+python3 -m pipeline.step7_publish.publish_to_shopify --db-path data/bpc_pipeline.db --limit 5
 ```
 
 ## Recommended next step

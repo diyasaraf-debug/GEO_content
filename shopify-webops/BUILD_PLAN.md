@@ -116,21 +116,21 @@ Purpose:
 
 Files:
 
-- [src/services/runtime.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/runtime.ts:1)
-- [src/services/workflows.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/workflows.ts:1)
-- [src/services/risk.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/risk.ts:1)
-- [src/services/validation.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/validation.ts:1)
-- [src/services/catalog-health.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog-health.ts:1)
-- [src/services/catalog-ops.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog-ops.ts:1)
-- [src/services/schema.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/schema.ts:1)
-- [src/services/breadcrumbs.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/breadcrumbs.ts:1)
-- [src/services/kb.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/kb.ts:1)
-- [src/services/approvals.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/approvals.ts:1)
-- [src/services/app-dependencies.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/app-dependencies.ts:1)
-- [src/services/benchmark.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/benchmark.ts:1)
-- [src/services/workflow-definitions.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/workflow-definitions.ts:1)
-- [src/services/provenance.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/provenance.ts:1)
-- [src/services/state.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/state.ts:1)
+- [src/services/runtime/runtime.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/runtime/runtime.ts:1)
+- [src/services/workflows/workflows.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/workflows/workflows.ts:1)
+- [src/services/approvals/risk.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/approvals/risk.ts:1)
+- [src/services/shared/validation.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shared/validation.ts:1)
+- [src/services/catalog/catalog-health.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog/catalog-health.ts:1)
+- [src/services/catalog/catalog-ops.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog/catalog-ops.ts:1)
+- [src/services/catalog/schema.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog/schema.ts:1)
+- [src/services/catalog/breadcrumbs.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog/breadcrumbs.ts:1)
+- [src/services/kb/kb.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/kb/kb.ts:1)
+- [src/services/approvals/approvals.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/approvals/approvals.ts:1)
+- [src/services/shopify/app-dependencies.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/app-dependencies.ts:1)
+- [src/services/shared/benchmark.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shared/benchmark.ts:1)
+- [src/services/workflows/workflow-definitions.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/workflows/workflow-definitions.ts:1)
+- [src/services/shared/provenance.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shared/provenance.ts:1)
+- [src/services/runtime/state.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/runtime/state.ts:1)
 
 Purpose:
 
@@ -146,7 +146,7 @@ Purpose:
 
 Files:
 
-- [src/services/ai.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/ai.ts:1)
+- [src/services/ai/ai.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/ai/ai.ts:1)
 - [python/gemini_client.py](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/python/gemini_client.py:1)
 
 Purpose:
@@ -162,10 +162,10 @@ Purpose:
 
 Files:
 
-- [src/services/shopify-client.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify-client.ts:1)
-- [src/services/shopify-mapper.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify-mapper.ts:1)
-- [src/services/shopify.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify.ts:1)
-- [src/services/webhooks.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/webhooks.ts:1)
+- [src/services/shopify/shopify-client.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/shopify-client.ts:1)
+- [src/services/shopify/shopify-mapper.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/shopify-mapper.ts:1)
+- [src/services/shopify/shopify.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/shopify.ts:1)
+- [src/services/shopify/webhooks.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/webhooks.ts:1)
 
 Purpose:
 

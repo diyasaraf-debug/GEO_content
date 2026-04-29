@@ -18,7 +18,7 @@ Reddit Posts -> Classify -> Generate Queries -> Approve Queries -> Research Sour
 
 ### 1. Reddit Scraping
 
-- **File**: `scrapers/reddit_scrape.js` + `pipeline/data/reddit_import.py`
+- **File**: `scrapers/reddit_scrape.js` + `pipeline/step1_ingest_reddit/import_reddit_posts.py`
 - **Trigger**: Manual (UI scrape button) or cron (daily midnight)
 
 **Schema** (`reddit_posts` table):
@@ -148,7 +148,7 @@ ORDER BY
 
 ### 5. Source Research
 
-- **File**: `pipeline/research/sources.py` -> `research_row_sources()`
+- **File**: `pipeline/step4_research_sources/research_sources.py` -> `research_row_sources()`
 - **Trigger**: Called by answer generation (shared per research row)
 - **Input**: Research row fields
 - **Process**: 8 search queries (Serper API) -> fetch pages -> Gemini extracts claims/experts -> filter by relevance >= 0.3
@@ -167,7 +167,7 @@ ORDER BY
 
 ### 6. Answer Generation (Two-Pass)
 
-- **File**: `pipeline/generate/answers.py` -> `generate_answer()`
+- **File**: `pipeline/step5_generate_answer/generate_english_answer.py` -> `generate_answer()`
 
 **Pass 1 - Draft with Reasoning** (free text, no JSON constraint):
 - LLM plans topics, extracts source data points, picks structure format
@@ -199,7 +199,7 @@ ORDER BY
 
 ### 7. Hinglish Generation
 
-- **File**: `pipeline/generate/hinglish.py` -> `generate_hinglish_answer()`
+- **File**: `pipeline/step5_generate_answer/generate_hinglish_answer.py` -> `generate_hinglish_answer()`
 - **Input**: Approved EN answer
 - **LLM**: Gemini 3.1 Pro
 - **Output**: New row in `answers` with `language = 'hinglish'`, linked via `canonical_answer_id`
@@ -207,7 +207,7 @@ ORDER BY
 
 ### 8. Schema Generation
 
-- **File**: `pipeline/generate/schema.py` -> `generate_schema()`
+- **File**: `pipeline/step5_generate_answer/generate_faq_schema.py` -> `generate_schema()`
 - **Input**: Answer HTML + metadata
 - **Output**: `schema_documents` table - FAQPage JSON-LD with:
   - Clean plain text (HTML stripped for `text` field)
@@ -220,7 +220,7 @@ ORDER BY
 
 ### 9. Publishing
 
-- **File**: `pipeline/publish/shopify.py`
+- **File**: `pipeline/step7_publish/publish_to_shopify.py`
 - **Routes**: Each brand -> its own Shopify store
 - **URL structure**: `<brand>.com/faq/<seo-slug>`
 - **Publishes**: HTML body + JSON-LD schema embedded + alternate language link
@@ -231,7 +231,7 @@ ORDER BY
 
 Evals run automatically BEFORE content becomes visible in UI. Users never see low-quality queries or answers.
 
-- **File**: `pipeline/eval.py` + integrated into `pipeline/cron.py`
+- **File**: `pipeline/step6_evaluate_quality/evaluate_answer.py` + integrated into `pipeline/cron.py`
 - **Query checks**: Naturalness (Indian English), modifier coverage (6 categories), brand assignment
 - **Answer checks**: Depth, source quality, Indian context, language, actionability
 - **Thresholds**: Queries >= 9/10, Answers >= 7/10
@@ -331,10 +331,10 @@ python3 -m pipeline.cron --job auto_approve
 python3 -m pipeline.cron --job all --limit 20
 
 # Generate Hinglish + Schema
-python3 -m pipeline.orchestrators.hinglish_and_schema
+python3 -m pipeline.run_hinglish_and_schema
 
 # Publish to Shopify
-python3 -m pipeline.publish.shopify --limit 10
+python3 -m pipeline.step7_publish.publish_to_shopify --limit 10
 ```
 
 ### Cron (automated)
@@ -527,7 +527,7 @@ blog_posts table:
 
 ```bash
 # Daily 8am - generate 3 blogs (highest frequency first)
-0 8 * * * cd /path/to/contentus && python3 blog/generate_blog.py --limit 3
+0 8 * * * cd /path/to/contentus && python3 -m blog.step1_generate_blog.generate_blog --limit 3
 ```
 
 ---
