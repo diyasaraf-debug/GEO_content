@@ -16,55 +16,22 @@ type KbDraft = {
   generatedAt: string;
 };
 
-type EntityQuestion = {
-  researchId: string;
-  subEntity: string;
-  question: string;
-  intentStage: string;
-  answerCount: number;
-};
-type EntityProductMatch = {
-  productId: string;
-  productHandle: string;
-  productTitle: string;
-  productType: string | null;
-  entity: string;
-  questions: EntityQuestion[];
-};
-type EntityGraphView = {
-  brand: string;
-  source: 'entity_graph';
-  fetchedAt: string;
-  pipelineUrl: string;
-  reachable: boolean;
-  entitiesAvailable: number;
-  productsCovered: number;
-  matches: EntityProductMatch[];
-  unmatchedProductTypes: string[];
-  message?: string;
-};
-
-type SourceFilter = 'all' | 'gemini' | 'entity_graph';
-
 interface Props {
   brand: string;
 }
 
+// How many products / categories to auto-generate KB for on first visit. Capped
+// to keep AI cost bounded — user can always click Regenerate to expand.
+const AUTO_TOP_N = 5;
+
 export default function KbScreen({ brand }: Props) {
   const [drafts, setDrafts] = useState<KbDraft[]>([]);
-  const [entityGraph, setEntityGraph] = useState<EntityGraphView | null>(null);
   const [loading, setLoading] = useState(false);
-  const [graphLoading, setGraphLoading] = useState(false);
+  const [autoStatus, setAutoStatus] = useState<string | null>(null);
   const [generating, setGenerating] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
-  const [openEntityProducts, setOpenEntityProducts] = useState<Set<string>>(new Set());
   const [scopeFilter, setScopeFilter] = useState<ScopeType | 'all'>('all');
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
-
-  // Per-scope generate inputs
-  const [productId, setProductId] = useState('');
-  const [categoryKey, setCategoryKey] = useState('');
 
   const refresh = async () => {
     setLoading(true);
@@ -72,79 +39,97 @@ export default function KbScreen({ brand }: Props) {
     try {
       const r = await wapi<KbDraft[]>(`/api/kb/list?brand=${encodeURIComponent(brand)}`);
       setDrafts(Array.isArray(r) ? r : []);
+      return Array.isArray(r) ? r : [];
     } catch (e: any) {
       setError(e?.message || 'failed to load drafts');
+      return [];
     } finally {
       setLoading(false);
     }
   };
 
-  const refreshEntityGraph = async () => {
-    setGraphLoading(true);
-    try {
-      const r = await wapi<EntityGraphView>(`/api/kb/entity-graph?brand=${encodeURIComponent(brand)}`);
-      setEntityGraph(r);
-    } catch {
-      setEntityGraph(null);
-    } finally {
-      setGraphLoading(false);
-    }
-  };
+  // Auto-populate the 3 KB levels for this brand if drafts are missing.
+  // Picks the top N products / categories so the user gets a populated KB
+  // without manually entering ids — they can refine via Regenerate per level.
+  const autoPopulate = useCallback(async () => {
+    if (!brand) return;
+    const existing = await refresh();
+    const hasOverall = existing.some(d => d.scopeType === 'overall');
+    const hasProduct = existing.some(d => d.scopeType === 'product');
+    const hasCategory = existing.some(d => d.scopeType === 'category');
 
-  useEffect(() => {
-    refresh();
-    refreshEntityGraph();
-    /* eslint-disable-next-line */
+    type ProductLite = { id: string; productType?: string };
+    let products: ProductLite[] = [];
+    if (!hasProduct || !hasCategory) {
+      try {
+        const list = await wapi<ProductLite[]>(`/api/products?brand=${encodeURIComponent(brand)}`);
+        products = Array.isArray(list) ? list : [];
+      } catch { /* fall through */ }
+    }
+
+    const tasks: Array<{ label: string; run: () => Promise<unknown> }> = [];
+    if (!hasOverall) {
+      tasks.push({
+        label: 'Overall',
+        run: () => wapi('/api/kb/generate/brand', { method: 'POST', body: JSON.stringify({}) }),
+      });
+    }
+    if (!hasProduct && products.length) {
+      for (const p of products.slice(0, AUTO_TOP_N)) {
+        tasks.push({
+          label: `Product ${p.id.split('/').pop()}`,
+          run: () => wapi('/api/kb/generate/product', {
+            method: 'POST',
+            body: JSON.stringify({ productId: p.id }),
+          }),
+        });
+      }
+    }
+    if (!hasCategory && products.length) {
+      const seenTypes = new Set<string>();
+      const types: string[] = [];
+      for (const p of products) {
+        const t = (p.productType || '').trim();
+        if (t && !seenTypes.has(t.toLowerCase())) {
+          seenTypes.add(t.toLowerCase());
+          types.push(t);
+          if (types.length >= AUTO_TOP_N) break;
+        }
+      }
+      for (const t of types) {
+        tasks.push({
+          label: `Category ${t}`,
+          run: () => wapi('/api/kb/generate/category', {
+            method: 'POST',
+            body: JSON.stringify({ categoryKey: t }),
+          }),
+        });
+      }
+    }
+
+    if (!tasks.length) {
+      setAutoStatus(null);
+      return;
+    }
+    setAutoStatus(`Auto-populating ${tasks.length} KB drafts…`);
+    let done = 0;
+    for (const t of tasks) {
+      try {
+        await t.run();
+      } catch (e: any) {
+        console.warn('KB auto-populate task failed:', t.label, e?.message);
+      }
+      done += 1;
+      setAutoStatus(`Auto-populated ${done}/${tasks.length}…`);
+    }
+    setAutoStatus(null);
+    await refresh();
   }, [brand]);
 
-  const generateProduct = async () => {
-    if (!productId.trim()) return;
-    setGenerating(`product:${productId}`);
-    setError(null);
-    try {
-      await wapi('/api/kb/generate/product', {
-        method: 'POST',
-        body: JSON.stringify({ productId: productId.trim() }),
-      });
-      setProductId('');
-      await refresh();
-    } catch (e: any) {
-      setError(e?.message || 'product generation failed');
-    } finally {
-      setGenerating(null);
-    }
-  };
-
-  const generateCategory = async () => {
-    if (!categoryKey.trim()) return;
-    setGenerating(`category:${categoryKey}`);
-    setError(null);
-    try {
-      await wapi('/api/kb/generate/category', {
-        method: 'POST',
-        body: JSON.stringify({ categoryKey: categoryKey.trim() }),
-      });
-      setCategoryKey('');
-      await refresh();
-    } catch (e: any) {
-      setError(e?.message || 'category generation failed');
-    } finally {
-      setGenerating(null);
-    }
-  };
-
-  const generateBrand = async () => {
-    setGenerating('brand');
-    setError(null);
-    try {
-      await wapi('/api/kb/generate/brand', { method: 'POST', body: JSON.stringify({}) });
-      await refresh();
-    } catch (e: any) {
-      setError(e?.message || 'brand generation failed');
-    } finally {
-      setGenerating(null);
-    }
-  };
+  useEffect(() => {
+    autoPopulate();
+    /* eslint-disable-next-line */
+  }, [brand]);
 
   const downloadCsv = (scopeType?: ScopeType) => {
     const params = new URLSearchParams({ brand });
@@ -168,18 +153,6 @@ export default function KbScreen({ brand }: Props) {
     });
   };
 
-  const toggleEntityProduct = (key: string) => {
-    setOpenEntityProducts(prev => {
-      const s = new Set(prev);
-      s.has(key) ? s.delete(key) : s.add(key);
-      return s;
-    });
-  };
-
-  const showGemini = sourceFilter === 'all' || sourceFilter === 'gemini';
-  const showEntityGraph = sourceFilter === 'all' || sourceFilter === 'entity_graph';
-  const entityQuestionCount = entityGraph?.matches.reduce((s, m) => s + m.questions.length, 0) ?? 0;
-
   return (
     <div className="max-w-5xl">
       {/* Header */}
@@ -189,162 +162,111 @@ export default function KbScreen({ brand }: Props) {
           <h2 className="editorial-heading text-xl">Knowledge Base</h2>
         </div>
         <p className="text-sm text-editorial-muted mt-0.5">
-          KB drafts from two sources — AI-generated and entity-graph projection from the FAQ pipeline.
+          AI-generated Q&amp;As at three levels — per-product, per-category, and overall (brand).
           {brand && <> &middot; <span className="text-rust font-medium">{brand}</span></>}
-          &middot; <strong className="text-navy">{drafts.length}</strong> AI drafts ({totalQa} Q&amp;A)
-          {entityGraph?.reachable && (
-            <> &middot; <strong className="text-navy">{entityGraph.productsCovered}</strong> products joined to entity graph ({entityQuestionCount} questions)</>
-          )}
+          &middot; <strong className="text-navy">{drafts.length}</strong> drafts ({totalQa} Q&amp;A)
         </p>
       </div>
 
+      {autoStatus && (
+        <div className="mb-3 px-3 py-2 bg-cream-dark/50 border border-cream-border rounded text-xs text-editorial-text/85 flex items-center gap-2">
+          <Loader2 size={11} className="animate-spin" /> {autoStatus}
+        </div>
+      )}
       {error && (
         <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700">{error}</div>
       )}
 
-      {/* Generate cards — 3 scopes */}
+      {/* Per-level Regenerate buttons (compact, no input fields — auto-pick brand defaults) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
-        {/* Per-product */}
-        <div className="bg-white border border-cream-border rounded p-4 flex flex-col gap-3">
+        <div className="bg-white border border-cream-border rounded p-4 flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <Package size={14} className="text-rust" />
             <h3 className="text-sm font-semibold text-navy">Per-product</h3>
           </div>
           <p className="text-xs text-editorial-muted leading-relaxed">
-            5–8 Q&amp;As about a single product. Grounded in title, ingredients, metafields.
+            5–8 Q&amp;As about a single product. Auto-populated for top {AUTO_TOP_N} products in the brand.
           </p>
-          <input
-            value={productId}
-            onChange={e => setProductId(e.target.value)}
-            placeholder="gid://shopify/Product/..."
-            className="text-xs px-2 py-1.5 border border-cream-border rounded bg-cream/40 outline-none text-editorial-text placeholder:text-editorial-muted/40"
-          />
           <button
-            disabled={!productId.trim() || generating !== null}
-            onClick={generateProduct}
-            className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+            disabled={generating !== null || autoStatus !== null}
+            onClick={() => autoPopulate()}
+            className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed mt-auto"
           >
-            {generating?.startsWith('product:')
-              ? <><Loader2 size={11} className="animate-spin" /> Generating</>
-              : <><Plus size={11} /> Generate</>}
+            <RefreshCw size={11} className={generating ? 'animate-spin' : ''} /> Regenerate
           </button>
         </div>
 
-        {/* Per-category */}
-        <div className="bg-white border border-cream-border rounded p-4 flex flex-col gap-3">
+        <div className="bg-white border border-cream-border rounded p-4 flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <FolderTree size={14} className="text-rust" />
             <h3 className="text-sm font-semibold text-navy">Per-category</h3>
           </div>
           <p className="text-xs text-editorial-muted leading-relaxed">
-            Q&amp;As about a category (Sunscreen, Serum, Moisturiser). Aggregates across products in that bucket.
+            Category-level Q&amp;As (Sunscreen, Serum, Moisturiser…). Auto-derived from the brand's product types.
           </p>
-          <input
-            value={categoryKey}
-            onChange={e => setCategoryKey(e.target.value)}
-            placeholder="Sunscreen / Serum / Moisturiser…"
-            className="text-xs px-2 py-1.5 border border-cream-border rounded bg-cream/40 outline-none text-editorial-text placeholder:text-editorial-muted/40"
-          />
           <button
-            disabled={!categoryKey.trim() || generating !== null}
-            onClick={generateCategory}
-            className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+            disabled={generating !== null || autoStatus !== null}
+            onClick={() => autoPopulate()}
+            className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed mt-auto"
           >
-            {generating?.startsWith('category:')
-              ? <><Loader2 size={11} className="animate-spin" /> Generating</>
-              : <><Plus size={11} /> Generate</>}
+            <RefreshCw size={11} className={generating ? 'animate-spin' : ''} /> Regenerate
           </button>
         </div>
 
         {/* Overall / brand */}
-        <div className="bg-white border border-cream-border rounded p-4 flex flex-col gap-3">
+        <div className="bg-white border border-cream-border rounded p-4 flex flex-col gap-2">
           <div className="flex items-center gap-2">
             <Building2 size={14} className="text-rust" />
             <h3 className="text-sm font-semibold text-navy">Overall (brand)</h3>
           </div>
           <p className="text-xs text-editorial-muted leading-relaxed">
-            Brand identity, certifications, routines, shipping. Uses 6 sections; flags facts as <code>[VERIFY]</code>.
+            Brand identity, certifications, routines, shipping. Auto-populated for <strong className="text-navy">{brand}</strong>.
           </p>
-          <div className="text-xs px-2 py-1.5 border border-cream-border rounded bg-cream/40 text-editorial-muted/70">
-            Targets: <strong className="text-navy">{brand}</strong>
-          </div>
           <button
-            disabled={generating !== null}
-            onClick={generateBrand}
-            className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+            disabled={generating !== null || autoStatus !== null}
+            onClick={() => autoPopulate()}
+            className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed mt-auto"
           >
-            {generating === 'brand'
-              ? <><Loader2 size={11} className="animate-spin" /> Generating</>
-              : <><Plus size={11} /> Generate</>}
+            <RefreshCw size={11} className={generating ? 'animate-spin' : ''} /> Regenerate
           </button>
         </div>
       </div>
 
-      {/* Toolbar */}
+      {/* Scope filter + Refresh + CSV. Source filter (Gemini / Entity Graph) removed — only the AI-draft source remains. */}
       <div className="flex items-center gap-2 mb-3 flex-wrap">
-        {/* Source filter */}
         <div className="flex items-center gap-1 border border-cream-border rounded bg-white px-1 py-1">
-          {([
-            { id: 'all',          label: 'All sources' },
-            { id: 'gemini',       label: 'AI' },
-            { id: 'entity_graph', label: 'Entity Graph' },
-          ] as const).map(s => (
+          {(['all', 'product', 'category', 'overall'] as const).map(s => (
             <button
-              key={s.id}
-              onClick={() => setSourceFilter(s.id)}
-              className={`text-2xs px-3 py-1.5 rounded transition-colors ${sourceFilter === s.id ? 'bg-rust/10 text-rust font-semibold' : 'text-editorial-muted hover:text-navy'}`}
+              key={s}
+              onClick={() => setScopeFilter(s)}
+              className={`text-2xs px-3 py-1.5 rounded transition-colors ${scopeFilter === s ? 'bg-rust/10 text-rust font-semibold' : 'text-editorial-muted hover:text-navy'}`}
             >
-              {s.label}
+              {s.charAt(0).toUpperCase() + s.slice(1)}
             </button>
           ))}
         </div>
 
-        {/* Scope filter (only meaningful for AI drafts) */}
-        {showGemini && (
-          <div className="flex items-center gap-1 border border-cream-border rounded bg-white px-1 py-1">
-            {(['all', 'product', 'category', 'overall'] as const).map(s => (
-              <button
-                key={s}
-                onClick={() => setScopeFilter(s)}
-                className={`text-2xs px-3 py-1.5 rounded transition-colors ${scopeFilter === s ? 'bg-rust/10 text-rust font-semibold' : 'text-editorial-muted hover:text-navy'}`}
-              >
-                {s.charAt(0).toUpperCase() + s.slice(1)}
-              </button>
-            ))}
-          </div>
-        )}
-
         <div className="flex-1" />
         <button
-          onClick={() => { refresh(); refreshEntityGraph(); }}
-          disabled={loading || graphLoading}
+          onClick={() => refresh()}
+          disabled={loading}
           className="text-xs flex items-center gap-1.5 px-3 py-2 border border-cream-border rounded bg-white hover:bg-cream-dark text-editorial-muted disabled:opacity-40"
         >
-          <RefreshCw size={11} className={(loading || graphLoading) ? 'animate-spin' : ''} /> Refresh
+          <RefreshCw size={11} className={loading ? 'animate-spin' : ''} /> Refresh
         </button>
         <button
           onClick={() => downloadCsv()}
           className="text-xs flex items-center gap-1.5 px-3 py-2 border border-cream-border rounded bg-white hover:bg-cream-dark text-navy font-semibold"
         >
-          <Download size={11} /> CSV (AI)
+          <Download size={11} /> CSV
         </button>
       </div>
 
       <div className="space-y-3">
-        {/* Entity Graph section (additive source) */}
-        {showEntityGraph && (
-          <EntityGraphSection
-            view={entityGraph}
-            loading={graphLoading}
-            openProducts={openEntityProducts}
-            toggleProduct={toggleEntityProduct}
-          />
-        )}
-
-        {/* AI-generated drafts */}
-        {showGemini && (
+        {/* AI-generated drafts (only source now) */}
+        {(
           loading && drafts.length === 0 ? (
-            <div className="text-xs text-editorial-muted py-8 text-center">Loading AI drafts…</div>
+            <div className="text-xs text-editorial-muted py-8 text-center">Loading drafts…</div>
           ) : drafts.length === 0 ? (
             <div className="border border-cream-border rounded px-6 py-12 text-center bg-white">
               <BookOpen size={20} className="text-editorial-muted/40 mx-auto mb-3" />
@@ -371,105 +293,6 @@ export default function KbScreen({ brand }: Props) {
   );
 }
 
-function EntityGraphSection({
-  view, loading, openProducts, toggleProduct,
-}: {
-  view: EntityGraphView | null;
-  loading: boolean;
-  openProducts: Set<string>;
-  toggleProduct: (key: string) => void;
-}) {
-  if (loading && !view) {
-    return (
-      <div className="bg-white border border-cream-border rounded px-4 py-6 text-xs text-editorial-muted text-center">
-        Loading entity graph…
-      </div>
-    );
-  }
-  if (!view) return null;
-
-  if (!view.reachable) {
-    return (
-      <div className="bg-amber-50 border border-amber-200 rounded p-4 flex items-start gap-2">
-        <AlertCircle size={14} className="text-amber-700 mt-0.5 shrink-0" />
-        <div className="flex-1">
-          <p className="text-xs font-semibold text-amber-800 mb-0.5">FAQ pipeline unreachable</p>
-          <p className="text-2xs text-amber-700">{view.message}</p>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="bg-white border border-cream-border rounded overflow-hidden">
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-cream-border bg-cream/40">
-        <Network size={14} className="text-editorial-muted" />
-        <h3 className="text-sm font-semibold text-navy flex-1">Entity Graph</h3>
-        <span className="text-2xs px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 border border-violet-200 font-medium">
-          source: FAQ pipeline
-        </span>
-        <span className="text-2xs text-editorial-muted/60">
-          {view.productsCovered} products · {view.entitiesAvailable} entities
-        </span>
-      </div>
-
-      {view.matches.length === 0 ? (
-        <div className="px-4 py-6 text-xs text-editorial-muted">
-          No products joined to entity graph yet.
-          {view.unmatchedProductTypes.length > 0 && (
-            <> Unmatched types: <span className="font-mono text-editorial-muted/70">{view.unmatchedProductTypes.slice(0, 5).join(', ')}{view.unmatchedProductTypes.length > 5 ? `, +${view.unmatchedProductTypes.length - 5}` : ''}</span></>
-          )}
-        </div>
-      ) : (
-        <div className="divide-y divide-cream-border/60">
-          {view.matches.map(m => {
-            const key = `eg:${m.productId}`;
-            const isOpen = openProducts.has(key);
-            return (
-              <div key={key}>
-                <button
-                  onClick={() => toggleProduct(key)}
-                  className="w-full flex items-center gap-2 px-4 py-2.5 hover:bg-cream-dark/30 transition-colors text-left"
-                >
-                  {isOpen
-                    ? <ChevronDown size={11} className="text-editorial-muted shrink-0" />
-                    : <ChevronRight size={11} className="text-editorial-muted shrink-0" />}
-                  <span className="text-xs font-medium text-navy truncate flex-1">{m.productTitle}</span>
-                  <span className="text-2xs text-editorial-muted/60">type={m.productType}</span>
-                  <span className="text-2xs px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 border border-violet-200">
-                    entity={m.entity}
-                  </span>
-                  <span className="text-2xs text-editorial-muted/60">{m.questions.length} Q</span>
-                </button>
-                {isOpen && (
-                  <div className="px-6 pb-4 pt-2 space-y-2 bg-cream/20 max-h-96 overflow-y-auto">
-                    {m.questions.slice(0, 50).map(q => (
-                      <div key={q.researchId} className="text-xs">
-                        <div className="flex items-baseline gap-2">
-                          <span className="text-2xs text-editorial-muted/60 shrink-0">{q.subEntity}</span>
-                          {q.intentStage && (
-                            <span className="text-2xs text-violet-700/70 italic">{q.intentStage}</span>
-                          )}
-                          <span className="text-2xs text-editorial-muted/40 ml-auto shrink-0">{q.answerCount} answer{q.answerCount !== 1 ? 's' : ''}</span>
-                        </div>
-                        <p className="text-editorial-text/85 leading-relaxed">{q.question}</p>
-                      </div>
-                    ))}
-                    {m.questions.length > 50 && (
-                      <p className="text-2xs text-editorial-muted/60 italic text-center pt-2">
-                        … {m.questions.length - 50} more questions (showing first 50)
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function DraftSection({
   scope, drafts, openIds, toggleOpen, onDownloadScope,
