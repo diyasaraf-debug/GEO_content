@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from blog.generate_blog import (
+from blog.step1_generate_blog.generate_blog import (
     MODEL,
     BLOG_MAX_REGEN,
     BLOG_EVAL_THRESHOLD,
@@ -46,8 +46,8 @@ from blog.generate_blog import (
     research_row_sources,
     get_brand_products,
 )
-from blog.buy_button import generate_buy_button
-from blog.eval_formatting import evaluate_blog_html, strip_excess_bold
+from blog.shared.buy_button import generate_buy_button
+from blog.step2_evaluate_formatting.evaluate_formatting import evaluate_blog_html, strip_excess_bold
 
 DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
 

@@ -35,7 +35,7 @@ from pipeline.step7_publish.publish_to_shopify import (
     SHOPIFY_API_VERSION,
     get_brand_config, update_published_answer,
 )
-from blog.buy_button import generate_buy_buttons_for_products
+from blog.shared.buy_button import generate_buy_buttons_for_products
 
 DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
 
@@ -268,7 +268,7 @@ def _sanitize_body_html(html: str) -> str:
         return html
     html = _strip_leading_title_heading(html)
     html = _H1_TAG.sub(lambda m: f"<h2>{m.group(1)}</h2>", html)
-    from blog.eval_formatting import apply_deterministic_bolding, redact_competitor_mentions
+    from blog.step2_evaluate_formatting.evaluate_formatting import apply_deterministic_bolding, redact_competitor_mentions
     # Scrub competitor SKUs first so we don't waste cycles bolding their prices.
     html = redact_competitor_mentions(html)
     # Shorten product anchor text using display_name.
@@ -355,7 +355,7 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
 
     # Mamaearth isn't on Shopify — route to WordPress.
     if brand == "Mamaearth":
-        from blog.publish_wordpress import publish_mamaearth_blog
+        from blog.step3_publish.publish_to_wordpress import publish_mamaearth_blog
         return publish_mamaearth_blog(conn, blog_id)
 
     config = get_brand_config(brand)

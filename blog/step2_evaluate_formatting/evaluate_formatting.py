@@ -351,7 +351,7 @@ def redact_competitor_mentions(html: str) -> str:
             _configure()
         except Exception:
             pass
-        from blog.generate_blog import MODEL as _MODEL
+        from blog.step1_generate_blog.generate_blog import MODEL as _MODEL
         model = _genai.GenerativeModel(
             _MODEL,
             system_instruction=_COMPETITOR_SANITIZER_PROMPT,

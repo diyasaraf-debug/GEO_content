@@ -27,9 +27,9 @@ os.environ.setdefault("SERPER_API_KEY", "9b3a1c445b4f3315c07933e20613ed716c8b131
 import google.generativeai as genai
 from google.oauth2 import service_account as sa
 
-from blog.clean_title import clean_title, should_skip
-from blog.buy_button import generate_buy_buttons_for_products
-from blog.init_blog_db import BLOG_SCHEMA
+from blog.shared.clean_title import clean_title, should_skip
+from blog.shared.buy_button import generate_buy_buttons_for_products
+from blog.shared.init_blog_db import BLOG_SCHEMA
 from pipeline.step4_research_sources.research_sources import research_row_sources, configure_genai
 import pipeline.shared.languages_db as languages_db
 import pipeline.shared.multilang as multilang
@@ -1194,7 +1194,7 @@ def main():
                 break
 
             # Static formatting check (bold density, heading hierarchy, min words, etc.)
-            from blog.eval_formatting import evaluate_blog_html, strip_excess_bold
+            from blog.step2_evaluate_formatting.evaluate_formatting import evaluate_blog_html, strip_excess_bold
             fmt_eval = evaluate_blog_html(blog_html)
             if not fmt_eval.passed:
                 print(f"FORMAT FAIL: {fmt_eval.summary()}.", end=" ", flush=True)
@@ -1257,7 +1257,7 @@ def main():
                     break
 
         if matched_products:
-            from blog.buy_button import generate_buy_button
+            from blog.shared.buy_button import generate_buy_button
             buy_section = '\n<div class="recommended-products" style="margin-top: 40px; padding-top: 30px; border-top: 2px solid #eee;">\n<h2 style="margin-bottom: 20px;">Recommended Products</h2>\n<div style="display: flex; flex-wrap: wrap; gap: 30px;">\n'
             for mp in matched_products:
                 # Each product uses its OWN brand's storefront (cross-brand safe).

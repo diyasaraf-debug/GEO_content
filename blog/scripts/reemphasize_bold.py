@@ -33,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from blog.eval_formatting import _bold_density
+from blog.step2_evaluate_formatting.evaluate_formatting import _bold_density
 
 DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
 

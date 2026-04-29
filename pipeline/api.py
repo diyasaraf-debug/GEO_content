@@ -749,7 +749,7 @@ def sync_blog_translations(blog_id: int):
         try:
             import sys as _sys
             _sys.path.insert(0, str(Path(".")))
-            from blog.generate_blog import generate_hinglish_blog, generate_hindi_blog, generate_blog_schema
+            from blog.step1_generate_blog.generate_blog import generate_hinglish_blog, generate_hindi_blog, generate_blog_schema
 
             # Hinglish
             try:
@@ -1259,7 +1259,7 @@ def publish_answer(answer_id: int):
 @app.post("/api/blog-posts/{blog_id}/publish")
 def publish_blog(blog_id: int):
     """Publish one approved blog post (3 language articles) to Shopify."""
-    from blog.publish_blog import publish_one_blog
+    from blog.step3_publish.publish_to_shopify import publish_one_blog
     conn = get_db()
     try:
         result = publish_one_blog(conn, blog_id)
@@ -1302,7 +1302,7 @@ def publish_answers_bulk(body: BulkPublishRequest):
 @app.post("/api/blog-posts/publish-bulk")
 def publish_blogs_bulk(body: BulkPublishRequest):
     """Publish N approved blog posts (up to 3 articles each). Per-item status."""
-    from blog.publish_blog import publish_one_blog
+    from blog.step3_publish.publish_to_shopify import publish_one_blog
     conn = get_db()
     if body.ids:
         target_ids = body.ids
@@ -1325,7 +1325,7 @@ def publish_blogs_bulk(body: BulkPublishRequest):
 # ── Blog Topics (Blog.csv) ─────────────────────────────────────────────────
 
 import csv as _csv
-from blog.clean_title import clean_title, should_skip
+from blog.shared.clean_title import clean_title, should_skip
 
 BLOG_CSV_PATH = Path(os.environ.get("BLOG_CSV_PATH", "data-sources/Blog.csv"))
 

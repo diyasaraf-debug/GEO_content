@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from blog.generate_blog import generate_blog_image
+from blog.step1_generate_blog.generate_blog import generate_blog_image
 
 DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
 

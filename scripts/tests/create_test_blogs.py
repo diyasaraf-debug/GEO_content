@@ -71,8 +71,8 @@ def main():
     conn = sqlite3.connect(args.db_path)
     conn.row_factory = sqlite3.Row
 
-    from blog.buy_button import generate_buy_button
-    from blog.init_blog_db import BLOG_SCHEMA
+    from blog.shared.buy_button import generate_buy_button
+    from blog.shared.init_blog_db import BLOG_SCHEMA
     conn.executescript(BLOG_SCHEMA)
 
     for brand in brands:
