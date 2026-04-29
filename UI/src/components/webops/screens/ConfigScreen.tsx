@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Tag, FileText, Sliders, Workflow, Plug,
   Plus, Pencil, RefreshCw, Lock,
@@ -12,66 +12,29 @@ import {
   wapi, timeAgo,
   type ConfigTab, type MetafieldDef, type ContentTemplate,
   type ProductTypeRule, type AutomationWorkflow,
+  type MetafieldRegistryResponse, type MetafieldRegistryRow,
   DEFAULT_GEMINI_MODEL, type GeminiModel,
 } from '../webops-api';
 
 // ─── Tab bar ──────────────────────────────────────────────────────────────────
 
-const TABS: { id: ConfigTab; label: string; icon: React.ElementType }[] = [
-  { id: 'attributes',     label: 'Attributes',     icon: Tag        },
-  { id: 'templates',      label: 'Templates',      icon: FileText   },
-  { id: 'rules',          label: 'Rules',          icon: Sliders    },
-  { id: 'automation',     label: 'Automation',     icon: Workflow   },
-  { id: 'integrations',   label: 'Integrations',   icon: Plug       },
-  { id: 'breadcrumbs',    label: 'Breadcrumbs',    icon: GitBranch  },
-  { id: 'catalog-mapping',label: 'Catalog Mapping',icon: Map        },
+const TABS: { id: ConfigTab; label: string; icon: React.ElementType; hint: string }[] = [
+  { id: 'attributes',     label: 'Attributes',     icon: Tag,        hint: 'Which Shopify metafields you track and expect to be filled (e.g. skin concern, ingredients, suitability). Each row shows current fill rate across the brand.' },
+  { id: 'templates',      label: 'Templates',      icon: FileText,   hint: 'Reusable prompt scaffolds the AI uses when writing titles or descriptions. Override the hardcoded defaults here per product type.' },
+  { id: 'rules',          label: 'Rules',          icon: Sliders,    hint: 'Per-brand do/avoid rules — tone, banned promotional language, must-mention claims, and approval thresholds.' },
+  { id: 'automation',     label: 'Automation',     icon: Workflow,   hint: 'Which workflows run automatically vs. require human approval — drift checks, fill jobs, retry-on-failure.' },
+  { id: 'integrations',   label: 'Integrations',   icon: Plug,       hint: 'External system credentials — Shopify store tokens, AI provider key, webhook secret. Configured per-brand.' },
+  { id: 'breadcrumbs',    label: 'Breadcrumbs',    icon: GitBranch,  hint: 'Category-path settings used to build the SPT > Subcategory > Product breadcrumbs that show on the PDP.' },
+  { id: 'tag-mappings',   label: 'Tag Mappings',   icon: Map,        hint: 'Aliases that map raw tags from Shopify into the canonical attribute values you use elsewhere.' },
 ];
 
-// ─── Extended attribute type ──────────────────────────────────────────────────
+// Attributes tab now reads live registry from /api/metafields/registry —
+// no mock array. fillRate is computed from real product state per brand.
 
-interface AttributeRow extends MetafieldDef {
-  fillRate: number;
-  aiCommerce: boolean;
-}
+// Templates tab now reads live store from /api/content-templates — no mock.
 
-// ─── Mock data ────────────────────────────────────────────────────────────────
-
-const MOCK_METAFIELDS: AttributeRow[] = [
-  { id: '1',  key: 'skin_concerns',     namespace: 'custom',  valueType: 'list.single_line_text_field', fillMethod: 'AI',     frontendVisible: true,  usedIn: ['Sunscreen', 'Serum', 'Face Pack'],            stability: 'periodic',  fillRate: 78, aiCommerce: true  },
-  { id: '2',  key: 'key_ingredients',   namespace: 'custom',  valueType: 'list.single_line_text_field', fillMethod: 'AI',     frontendVisible: true,  usedIn: ['Sunscreen', 'Serum', 'Shampoo'],             stability: 'periodic',  fillRate: 91, aiCommerce: true  },
-  { id: '3',  key: 'clinical_results',  namespace: 'custom',  valueType: 'multi_line_text_field',       fillMethod: 'OCR',    frontendVisible: true,  usedIn: ['Sunscreen', 'Serum'],                       stability: 'one-time',  fillRate: 45, aiCommerce: false },
-  { id: '4',  key: 'pregnancy_safe',    namespace: 'custom',  valueType: 'boolean',                     fillMethod: 'Manual', frontendVisible: true,  usedIn: ['Sunscreen', 'Serum', 'Face Pack', 'Face Wash'], stability: 'one-time', fillRate: 62, aiCommerce: true  },
-  { id: '5',  key: 'free_from',         namespace: 'custom',  valueType: 'list.single_line_text_field', fillMethod: 'AI',     frontendVisible: true,  usedIn: ['Sunscreen', 'Face Pack'],                   stability: 'one-time',  fillRate: 83, aiCommerce: true  },
-  { id: '6',  key: 'suitable-for-skin', namespace: 'shopify', valueType: 'list.single_line_text_field', fillMethod: 'AI',     frontendVisible: true,  usedIn: ['Sunscreen', 'Serum', 'Face Pack'],           stability: 'periodic',  fillRate: 71, aiCommerce: true  },
-  { id: '7',  key: 'bundle_components', namespace: 'custom',  valueType: 'json',                        fillMethod: 'Manual', frontendVisible: false, usedIn: ['Combo/Kit'],                                stability: 'one-time',  fillRate: 34, aiCommerce: false },
-  { id: '8',  key: 'concentration',     namespace: 'custom',  valueType: 'number_decimal',              fillMethod: 'AI',     frontendVisible: true,  usedIn: ['Serum'],                                    stability: 'one-time',  fillRate: 88, aiCommerce: false },
-  { id: '9',  key: 'country_of_origin', namespace: 'shopify', valueType: 'single_line_text_field',      fillMethod: 'Manual', frontendVisible: false, usedIn: ['Sunscreen', 'Serum', 'Face Pack', 'Shampoo'], stability: 'one-time', fillRate: 57, aiCommerce: false },
-  { id: '10', key: 'condition',         namespace: 'shopify', valueType: 'single_line_text_field',      fillMethod: 'Manual', frontendVisible: false, usedIn: ['All'],                                      stability: 'one-time',  fillRate: 69, aiCommerce: false },
-  { id: '11', key: 'what_it_does',      namespace: 'custom',  valueType: 'multi_line_text_field',       fillMethod: 'AI',     frontendVisible: true,  usedIn: ['Sunscreen', 'Serum', 'Face Pack'],           stability: 'periodic',  fillRate: 69, aiCommerce: true  },
-];
-
-const MOCK_TEMPLATES: ContentTemplate[] = [
-  { id: 't1', name: 'Sunscreen Template',   version: 'v1', productTypes: ['Sunscreen'],                          fieldCount: 8, updatedAt: '2d ago'  },
-  { id: 't2', name: 'Serum Template',       version: 'v1', productTypes: ['Serum'],                              fieldCount: 7, updatedAt: '5d ago'  },
-  { id: 't3', name: 'Combo/Kit Template',   version: 'v2', productTypes: ['Combo/Kit'],                          fieldCount: 6, updatedAt: '1w ago'  },
-  { id: 't4', name: 'Haircare Template',    version: 'v1', productTypes: ['Shampoo', 'Hair Oil', 'Conditioner'], fieldCount: 9, updatedAt: '2w ago'  },
-  { id: 't5', name: 'Default Template',     version: 'v1', productTypes: ['All'],                                fieldCount: 5, updatedAt: '1mo ago' },
-];
-
-const MOCK_RULES: ProductTypeRule[] = [
-  { type: 'Sunscreen', rules: [
-    { field: 'clinical_results', gate: 'OCR', compliance: 'Compliance', desc: 'Require OCR scan before filling clinical claims' },
-    { field: 'title',            gate: 'AI',  compliance: 'Business',   desc: 'AI-generated; requires business review' },
-    { field: 'skin_concerns',    gate: 'AI',  compliance: 'Low',        desc: 'Auto-approve if confidence ≥85%' },
-  ]},
-  { type: 'Serum', rules: [
-    { field: 'concentration',    gate: 'AI',  compliance: 'Low',        desc: 'Extract from product name' },
-    { field: 'clinical_results', gate: 'OCR', compliance: 'Compliance', desc: 'Require OCR for clinical claims' },
-  ]},
-  { type: 'Combo/Kit', rules: [
-    { field: 'bundle_components', gate: 'AI', compliance: 'Business',   desc: 'AI infers components; business review required' },
-  ]},
-];
+// Rules tab now derives gate + compliance level from the live metafield
+// registry (fillMethod + lockState). No mock array.
 
 const MOCK_WORKFLOWS: AutomationWorkflow[] = [
   { id: 'w1', name: 'Nightly Audit',        triggerType: 'cron',    trigger: 'Cron · 2:00 AM IST',          status: 'active', lastRun: new Date(Date.now() - 6*3600000).toISOString(),  ops: ['Fill Missing Attributes', 'Sync Inventory'] },
@@ -95,23 +58,158 @@ function FillRateBar({ pct }: { pct: number }) {
   );
 }
 
-function AttributesTab() {
-  const [rows, setRows] = useState(MOCK_METAFIELDS);
+interface MetafieldSuggestion {
+  id: string;
+  reason: 'tag_prefix_gap' | 'type_correlated_gap';
+  proposedNamespace: 'custom';
+  proposedKey: string;
+  proposedLabel: string;
+  proposedType: string;
+  proposedFillMethod: 'ai' | 'manual';
+  productType?: string;
+  evidence: {
+    sampleTags: string[];
+    productCount: number;
+    totalProducts: number;
+    coveragePercent: number;
+  };
+  message: string;
+}
 
-  const toggleVisibility = (id: string) =>
-    setRows(prev => prev.map(r => r.id === id ? { ...r, frontendVisible: !r.frontendVisible } : r));
+function AttributesTab({ brand }: { brand: string }) {
+  const [data, setData] = useState<MetafieldRegistryResponse | null>(null);
+  const [suggestions, setSuggestions] = useState<MetafieldSuggestion[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [prefilled, setPrefilled] = useState<Partial<MetafieldSuggestion> | null>(null);
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const [suggestionsCollapsed, setSuggestionsCollapsed] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    const params = brand ? `?brand=${encodeURIComponent(brand)}` : '';
+    return Promise.all([
+      wapi<MetafieldRegistryResponse>(`/api/metafields/registry${params}`),
+      wapi<{ suggestions: MetafieldSuggestion[] }>(`/api/metafields/suggestions${params}`),
+    ])
+      .then(([reg, sug]) => { setData(reg); setSuggestions(sug.suggestions ?? []); setError(null); })
+      .catch(e => setError(e instanceof Error ? e.message : 'Failed to load registry.'))
+      .finally(() => setLoading(false));
+  }, [brand]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const visibleSuggestions = suggestions.filter(s => !dismissed.has(s.id));
+
+  function acceptSuggestion(s: MetafieldSuggestion) {
+    setPrefilled(s);
+    setCreating(true);
+  }
+  function dismissSuggestion(id: string) {
+    setDismissed(prev => new Set(prev).add(id));
+  }
+
+  const fillMethodLabel = (m: MetafieldRegistryRow['fillMethod']) =>
+    m === 'ai' ? 'AI' : m === 'ocr' ? 'OCR' : 'Manual';
+
+  const fillMethodClass = (m: MetafieldRegistryRow['fillMethod']) =>
+    m === 'ocr'  ? 'bg-amber-100 text-amber-700'
+    : m === 'ai' ? 'bg-rust/10 text-rust'
+    :              'bg-cream-dark text-editorial-muted border border-cream-border';
+
+  if (loading) {
+    return <p className="text-sm text-editorial-muted py-8">Loading registry…</p>;
+  }
+  if (error || !data) {
+    return <p className="text-sm text-red-500 py-8">Failed to load registry: {error}</p>;
+  }
+
+  const rows = data.rows;
+  const totalFilled = rows.reduce((s, r) => s + r.fillRate.filled, 0);
+  const totalSlots  = rows.reduce((s, r) => s + r.fillRate.total, 0);
+  const avgPercent  = totalSlots === 0 ? 0 : Math.round((totalFilled / totalSlots) * 100);
 
   return (
     <div>
-      <p className="text-sm text-editorial-muted mb-3">
-        Product attributes — controls PDP rendering, AI fill, and AI Commerce eligibility.
-      </p>
+      <div className="flex items-baseline justify-between mb-3 gap-3">
+        <p className="text-sm text-editorial-muted">
+          {rows.length} attributes — fill rates computed live from {brand || 'all brands'} ({totalFilled}/{totalSlots} filled · {avgPercent}% avg).
+        </p>
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="text-2xs text-editorial-muted/60">
+            updated {new Date(data.generatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+          </span>
+          <button onClick={() => setCreating(true)}
+            className="flex items-center gap-1.5 text-xs border border-cream-border text-editorial-text px-3 py-1.5 rounded hover:bg-cream-dark transition-colors">
+            <Plus size={11} /> New Attribute
+          </button>
+        </div>
+      </div>
+
+      {creating && (
+        <NewMetafieldModal
+          brand={brand}
+          prefill={prefilled}
+          onClose={() => { setCreating(false); setPrefilled(null); }}
+          onCreated={() => { setCreating(false); setPrefilled(null); load(); }}
+        />
+      )}
+
+      {visibleSuggestions.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded mb-4 overflow-hidden">
+          <button onClick={() => setSuggestionsCollapsed(c => !c)}
+            className="w-full flex items-center gap-2 px-4 py-2.5 text-left hover:bg-amber-100/50 transition-colors">
+            {suggestionsCollapsed ? <ChevronRight size={13} className="text-amber-700" /> : <ChevronDown size={13} className="text-amber-700" />}
+            <Zap size={12} className="text-amber-700" />
+            <span className="text-xs font-semibold text-amber-800">
+              {visibleSuggestions.length} suggested attribute{visibleSuggestions.length !== 1 ? 's' : ''}
+            </span>
+            <span className="text-2xs text-amber-700/70 ml-1">— observed patterns in {brand || 'your catalog'} that don't have a metafield slot</span>
+          </button>
+
+          {!suggestionsCollapsed && (
+            <div className="divide-y divide-amber-200/60">
+              {visibleSuggestions.map(s => (
+                <div key={s.id} className="flex items-start gap-3 px-4 py-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1">
+                      <code className="text-xs font-mono font-semibold text-amber-900 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded">
+                        {s.proposedNamespace}.{s.proposedKey}
+                      </code>
+                      <span className="text-2xs text-amber-700">
+                        type={s.proposedType}{s.productType ? ` · ${s.productType}` : ' · all'}
+                      </span>
+                      <span className="text-2xs text-amber-700/80 ml-auto">
+                        {s.evidence.productCount}/{s.evidence.totalProducts} products ({s.evidence.coveragePercent}%)
+                      </span>
+                    </div>
+                    <p className="text-2xs text-amber-800 mb-1">{s.message}</p>
+                    <p className="text-2xs text-amber-700/70 italic truncate">
+                      examples: {s.evidence.sampleTags.slice(0, 4).join(', ')}{s.evidence.sampleTags.length > 4 ? ` +${s.evidence.sampleTags.length - 4}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button onClick={() => acceptSuggestion(s)}
+                      className="text-xs bg-amber-700 text-white px-2.5 py-1 rounded hover:bg-amber-800 transition-colors font-medium">
+                      Create
+                    </button>
+                    <button onClick={() => dismissSuggestion(s.id)}
+                      className="text-xs text-amber-700/60 hover:text-amber-900 px-2 py-1">
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="bg-white rounded border border-cream-border shadow-sm overflow-hidden">
-        {/* Header */}
         <div
           className="grid gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
-          style={{ gridTemplateColumns: '1fr 130px 55px 75px 100px 90px 40px 32px' }}
+          style={{ gridTemplateColumns: '1fr 130px 55px 75px 110px 100px 38px 38px' }}
         >
           <span>Field Key</span>
           <span>Type</span>
@@ -119,241 +217,836 @@ function AttributesTab() {
           <span>Stability</span>
           <span>Used In</span>
           <span>Fill Rate</span>
-          <span title="Used in AI Commerce features">AI ⚡</span>
-          <span />
+          <span title="Eligible for Shopify Agentic Catalog">Agt</span>
+          <span title="Visible on storefront">PDP</span>
         </div>
 
         <div className="divide-y divide-cream-border/60">
-          {rows.map(r => (
-            <div
-              key={r.id}
-              className="grid gap-3 px-4 py-3 hover:bg-cream-dark/20 transition-colors items-center"
-              style={{ gridTemplateColumns: '1fr 130px 55px 75px 100px 90px 40px 32px' }}
-            >
-              <div className="min-w-0">
-                <code className="text-xs font-mono font-medium text-navy truncate block">
-                  {r.namespace}.{r.key}
-                </code>
+          {rows.map(r => {
+            const id = `${r.namespace}.${r.key}`;
+            return (
+              <div
+                key={id}
+                className="grid gap-3 px-4 py-3 hover:bg-cream-dark/20 transition-colors items-center"
+                style={{ gridTemplateColumns: '1fr 130px 55px 75px 110px 100px 38px 38px' }}
+              >
+                <div className="min-w-0">
+                  <code className="text-xs font-mono font-medium text-navy truncate block">{id}</code>
+                  <span className="text-2xs text-editorial-muted/60 truncate block">{r.label}</span>
+                </div>
+
+                <span className="text-xs font-mono text-editorial-muted bg-cream-dark border border-cream-border px-2 py-0.5 rounded truncate">
+                  {r.type}
+                </span>
+
+                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full w-fit ${fillMethodClass(r.fillMethod)}`}>
+                  {fillMethodLabel(r.fillMethod)}
+                </span>
+
+                <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded w-fit bg-cream-dark text-editorial-muted border border-cream-border">
+                  {r.stability === 'one-time' ? <Lock size={9} /> : <RefreshCw size={9} />}
+                  {r.stability === 'one-time' ? 'Once' : 'Auto'}
+                </span>
+
+                <span className="text-xs text-editorial-muted truncate" title={r.usedIn.join(', ')}>
+                  {r.usedIn.length === 0
+                    ? <span className="text-editorial-muted/40">—</span>
+                    : <>{r.usedIn.slice(0, 2).join(', ')}{r.usedIn.length > 2 ? ` +${r.usedIn.length - 2}` : ''}</>
+                  }
+                </span>
+
+                <FillRateBar pct={r.fillRate.percent} />
+
+                <span
+                  title={r.visibility.agenticCatalogEligible ? 'Eligible for Agentic Catalog' : 'Not eligible'}
+                  className={`flex items-center justify-center w-7 h-6 rounded text-xs ${
+                    r.visibility.agenticCatalogEligible
+                      ? 'bg-violet-100 text-violet-700'
+                      : 'bg-cream-dark text-editorial-muted/30 border border-cream-border'
+                  }`}>
+                  <Zap size={10} fill={r.visibility.agenticCatalogEligible ? 'currentColor' : 'none'} />
+                </span>
+
+                <span
+                  title={r.visibility.visibleOnStorefront ? 'Visible on storefront' : 'Hidden from storefront'}
+                  className={`flex items-center justify-center w-7 h-6 rounded text-xs ${
+                    r.visibility.visibleOnStorefront
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-cream-dark text-editorial-muted/30 border border-cream-border'
+                  }`}>
+                  {r.visibility.visibleOnStorefront ? '✓' : '—'}
+                </span>
               </div>
-
-              <span className="text-xs font-mono text-editorial-muted bg-cream-dark border border-cream-border px-2 py-0.5 rounded truncate">
-                {r.valueType}
-              </span>
-
-              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full w-fit ${
-                r.fillMethod === 'OCR'   ? 'bg-amber-100 text-amber-700'
-                : r.fillMethod === 'AI' ? 'bg-rust/10 text-rust'
-                : 'bg-cream-dark text-editorial-muted border border-cream-border'
-              }`}>
-                {r.fillMethod}
-              </span>
-
-              <span className="flex items-center gap-1 text-xs px-2 py-0.5 rounded w-fit bg-cream-dark text-editorial-muted border border-cream-border">
-                {r.stability === 'one-time' ? <Lock size={9} /> : <RefreshCw size={9} />}
-                {r.stability === 'one-time' ? 'Once' : 'Auto'}
-              </span>
-
-              <span className="text-xs text-editorial-muted truncate">
-                {r.usedIn.slice(0, 2).join(', ')}{r.usedIn.length > 2 ? ` +${r.usedIn.length - 2}` : ''}
-              </span>
-
-              <FillRateBar pct={r.fillRate} />
-
-              <button
-                onClick={() => toggleVisibility(r.id)}
-                title={r.aiCommerce ? 'Used in AI Commerce' : 'Not in AI Commerce'}
-                className={`flex items-center justify-center w-7 h-6 rounded text-xs transition-colors ${
-                  r.aiCommerce
-                    ? 'bg-violet-100 text-violet-700 hover:bg-violet-200'
-                    : 'bg-cream-dark text-editorial-muted/30 border border-cream-border hover:bg-cream-border'
-                }`}
-              >
-                <Zap size={10} fill={r.aiCommerce ? 'currentColor' : 'none'} />
-              </button>
-
-              <button
-                disabled
-                title="Delete coming soon"
-                className="w-6 h-6 flex items-center justify-center text-editorial-muted/30 rounded cursor-not-allowed"
-              >
-                <Trash2 size={13} />
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
       <div className="flex items-center gap-4 mt-3 text-2xs text-editorial-muted">
-        <span className="flex items-center gap-1"><Zap size={10} className="text-violet-600" fill="currentColor" /> AI ⚡ — field powers personalization / recommendations</span>
+        <span className="flex items-center gap-1"><Zap size={10} className="text-violet-600" fill="currentColor" /> Agt — eligible for Shopify Agentic Catalog (AI shopping agent feed)</span>
         <span>Fill Rate — % of products with this field populated</span>
       </div>
     </div>
   );
 }
 
-// ─── Templates tab ────────────────────────────────────────────────────────────
+// ─── New Metafield Modal ──────────────────────────────────────────────────────
+
+const SHOPIFY_TYPES = [
+  'single_line_text_field', 'multi_line_text_field', 'list.single_line_text_field',
+  'boolean', 'number_decimal', 'number_integer', 'json',
+  'url', 'date', 'date_time', 'color', 'rating',
+] as const;
+
+function NewMetafieldModal({
+  brand, prefill, onClose, onCreated,
+}: {
+  brand: string;
+  prefill?: Partial<MetafieldSuggestion> | null;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [namespace, setNamespace] = useState(prefill?.proposedNamespace ?? 'custom');
+  const [key, setKey] = useState(prefill?.proposedKey ?? '');
+  const [label, setLabel] = useState(prefill?.proposedLabel ?? '');
+  const [type, setType] = useState<string>(prefill?.proposedType ?? 'single_line_text_field');
+  const [owner, setOwner] = useState<'product' | 'variant' | 'image'>('product');
+  const [description, setDescription] = useState(prefill?.message ?? '');
+  const [fillMethod, setFillMethod] = useState<'ai' | 'ocr' | 'manual'>(prefill?.proposedFillMethod ?? 'ai');
+  const [visibleStorefront, setVisibleStorefront] = useState(false);
+  const [agentic, setAgentic] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [warn, setWarn] = useState<string | null>(null);
+
+  async function save() {
+    if (!key.trim() || !label.trim()) return;
+    setSaving(true); setErr(null); setWarn(null);
+    try {
+      const r = await wapi<{ definition: any; shopifyDefinitionId?: string; shopifyError?: string }>(
+        '/api/metafields/registry',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            brand,
+            namespace: namespace.trim(),
+            key: key.trim(),
+            label: label.trim(),
+            type,
+            owner,
+            description: description.trim(),
+            fillMethod,
+            visibility: {
+              visibleOnStorefront: visibleStorefront,
+              visibleInInternalUi: true,
+              schemaEligible: true,
+              kbEligible: true,
+              agenticCatalogEligible: agentic,
+            },
+          }),
+        }
+      );
+      if (r.shopifyError && !r.shopifyDefinitionId) {
+        setWarn(`Saved locally, but Shopify push warning: ${r.shopifyError}`);
+        setTimeout(onCreated, 1200);
+      } else {
+        onCreated();
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Create failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-white rounded border border-cream-border shadow-xl max-w-xl w-full p-5"
+        onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="editorial-heading text-base">New attribute</h3>
+          <button onClick={onClose} className="text-editorial-muted hover:text-navy"><X size={16} /></button>
+        </div>
+
+        <p className="text-2xs text-editorial-muted/70 mb-3">
+          Creates a metafield definition in Shopify (best-effort) and registers it locally so AI generators can fill it.
+          {!brand && <span className="text-amber-600"> No brand selected — will store locally only.</span>}
+        </p>
+
+        <div className="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Namespace</label>
+            <select value={namespace} onChange={e => setNamespace(e.target.value)}
+              className="w-full text-xs font-mono border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust bg-white">
+              <option value="custom">custom</option>
+              <option value="shopify">shopify</option>
+              <option value="internal">internal</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Owner</label>
+            <select value={owner} onChange={e => setOwner(e.target.value as typeof owner)}
+              className="w-full text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust bg-white">
+              <option value="product">Product</option>
+              <option value="variant">Variant</option>
+              <option value="image">Image</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="mb-3">
+          <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Key</label>
+          <input value={key} onChange={e => setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '_'))}
+            placeholder="e.g. wax_type"
+            className="w-full text-xs font-mono border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust" />
+        </div>
+
+        <div className="mb-3">
+          <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Label</label>
+          <input value={label} onChange={e => setLabel(e.target.value)}
+            placeholder="e.g. Wax Type"
+            className="w-full text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust" />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Type</label>
+            <select value={type} onChange={e => setType(e.target.value)}
+              className="w-full text-xs font-mono border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust bg-white">
+              {SHOPIFY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Fill Method</label>
+            <select value={fillMethod} onChange={e => setFillMethod(e.target.value as typeof fillMethod)}
+              className="w-full text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust bg-white">
+              <option value="ai">AI (Gemini)</option>
+              <option value="ocr">OCR (image extraction)</option>
+              <option value="manual">Manual</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="mb-3">
+          <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Description</label>
+          <textarea value={description} onChange={e => setDescription(e.target.value)} rows={2}
+            placeholder="What this attribute represents and how it's used"
+            className="w-full text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust resize-none" />
+        </div>
+
+        <div className="flex gap-4 mb-4">
+          <label className="flex items-center gap-1.5 text-xs text-editorial-text cursor-pointer">
+            <input type="checkbox" checked={visibleStorefront} onChange={e => setVisibleStorefront(e.target.checked)}
+              className="accent-rust" />
+            Visible on storefront
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-editorial-text cursor-pointer">
+            <input type="checkbox" checked={agentic} onChange={e => setAgentic(e.target.checked)}
+              className="accent-rust" />
+            Eligible for Agentic Catalog
+          </label>
+        </div>
+
+        {err && <p className="text-xs text-red-600 mb-3">{err}</p>}
+        {warn && <p className="text-xs text-amber-600 mb-3">{warn}</p>}
+
+        <div className="flex gap-2 justify-end">
+          <button onClick={onClose}
+            className="text-xs border border-cream-border text-editorial-text px-4 py-2 rounded hover:bg-cream-dark transition-colors">
+            Cancel
+          </button>
+          <button onClick={save} disabled={saving || !key.trim() || !label.trim()}
+            className="flex items-center gap-1.5 text-xs bg-rust text-white px-4 py-2 rounded hover:bg-rust-dark transition-colors disabled:opacity-50 font-semibold">
+            {saving && <Loader2 size={11} className="animate-spin" />}
+            {saving ? 'Creating…' : 'Create'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Templates tab (live, editable) ───────────────────────────────────────────
+
+type TemplateField = 'title' | 'descriptionHtml' | 'seoTitle' | 'seoDescription' | 'altText';
+const TEMPLATE_FIELDS: TemplateField[] = ['title', 'descriptionHtml', 'seoTitle', 'seoDescription', 'altText'];
+const FIELD_DISPLAY: Record<TemplateField, string> = {
+  title:           'Title',
+  descriptionHtml: 'Description',
+  seoTitle:        'SEO Title',
+  seoDescription:  'Meta Description',
+  altText:         'Alt Text',
+};
+
+interface LiveTemplate {
+  id: string;
+  productType: string;
+  field: TemplateField;
+  scaffold: string;
+  notes: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
 
 function TemplatesTab() {
+  const [rows, setRows] = useState<LiveTemplate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState<{ productType: string; field: TemplateField; scaffold: string; notes: string }>(
+    { productType: '', field: 'title', scaffold: '', notes: '' }
+  );
+  const [acting, setActing] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await wapi<{ templates: LiveTemplate[] }>('/api/content-templates');
+      setRows(r.templates ?? []);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load templates');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { load(); }, []);
+
+  async function saveEdit(t: LiveTemplate, patch: Partial<LiveTemplate>) {
+    setActing(t.id);
+    try {
+      const r = await wapi<{ template: LiveTemplate }>(`/api/content-templates/${t.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      });
+      setRows(prev => prev.map(row => row.id === t.id ? r.template : row));
+      setEditingId(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function toggleActive(t: LiveTemplate) {
+    await saveEdit(t, { active: !t.active });
+  }
+
+  async function deleteTemplate(t: LiveTemplate) {
+    if (!confirm(`Delete template "${t.productType} · ${FIELD_DISPLAY[t.field]}"?`)) return;
+    setActing(t.id);
+    try {
+      await wapi(`/api/content-templates/${t.id}`, { method: 'DELETE' });
+      setRows(prev => prev.filter(row => row.id !== t.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Delete failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function createTemplate() {
+    if (!draft.productType.trim() || !draft.scaffold.trim()) return;
+    setActing('new');
+    try {
+      const r = await wapi<{ template: LiveTemplate }>('/api/content-templates', {
+        method: 'POST',
+        body: JSON.stringify(draft),
+      });
+      setRows(prev => [...prev, r.template]);
+      setDraft({ productType: '', field: 'title', scaffold: '', notes: '' });
+      setAdding(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Create failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  if (loading) return <p className="text-sm text-editorial-muted py-8">Loading templates…</p>;
+
   return (
-    <div>
-      <p className="text-sm text-editorial-muted mb-3">Content templates control AI-generation structure for titles and descriptions.</p>
+    <div className="space-y-4">
+      <div className="flex items-baseline justify-between">
+        <p className="text-sm text-editorial-muted">
+          Prompt scaffolds the AI generators inject when writing content. Active templates override the hardcoded defaults; productType="default" applies to anything without a specific match.
+        </p>
+        {!adding && (
+          <button onClick={() => setAdding(true)}
+            className="flex items-center gap-1.5 text-xs border border-cream-border text-editorial-text px-3 py-1.5 rounded hover:bg-cream-dark transition-colors shrink-0 ml-3">
+            <Plus size={11} /> Add Template
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <div className="px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-center gap-2">
+          <AlertCircle size={12} /> {error}
+          <button onClick={() => setError(null)} className="ml-auto"><X size={11} /></button>
+        </div>
+      )}
+
+      {adding && (
+        <div className="bg-rust/5 border border-rust/30 rounded p-3 space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <input value={draft.productType} onChange={e => setDraft(d => ({ ...d, productType: e.target.value }))}
+              placeholder="Product type (e.g. Sunscreen, default)" autoFocus
+              className="text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust" />
+            <select value={draft.field} onChange={e => setDraft(d => ({ ...d, field: e.target.value as TemplateField }))}
+              className="text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust bg-white">
+              {TEMPLATE_FIELDS.map(f => <option key={f} value={f}>{FIELD_DISPLAY[f]}</option>)}
+            </select>
+          </div>
+          <textarea value={draft.scaffold} onChange={e => setDraft(d => ({ ...d, scaffold: e.target.value }))}
+            placeholder="Format scaffold (e.g. [Brand] [Key Actives] [Product Type] - [Size], for [Skin Type])" rows={2}
+            className="w-full text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust resize-none" />
+          <input value={draft.notes} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))}
+            placeholder="Optional notes / constraints"
+            className="w-full text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust" />
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => { setAdding(false); setDraft({ productType: '', field: 'title', scaffold: '', notes: '' }); }}
+              className="text-xs text-editorial-muted/60 hover:text-navy">Cancel</button>
+            <button onClick={createTemplate} disabled={acting === 'new' || !draft.productType.trim() || !draft.scaffold.trim()}
+              className="flex items-center gap-1 text-xs bg-rust text-white px-3 py-1.5 rounded hover:bg-rust-dark transition-colors disabled:opacity-40 font-semibold">
+              {acting === 'new' && <Loader2 size={10} className="animate-spin" />}
+              Create
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="bg-white rounded border border-cream-border shadow-sm overflow-hidden">
-        <div
-          className="grid gap-4 px-4 py-2.5 bg-cream-dark border-b border-cream-border text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
-          style={{ gridTemplateColumns: '1fr 80px 180px 60px 80px 60px' }}
-        >
-          <span>Name</span><span>Version</span><span>Product Types</span><span>Fields</span><span>Updated</span><span />
+        <div className="grid gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
+          style={{ gridTemplateColumns: '120px 110px 1fr 70px 70px' }}>
+          <span>Product Type</span>
+          <span>Field</span>
+          <span>Scaffold</span>
+          <span>Active</span>
+          <span />
         </div>
+
         <div className="divide-y divide-cream-border/60">
-          {MOCK_TEMPLATES.map(t => (
-            <div
-              key={t.id}
-              className="grid gap-4 px-4 py-3 hover:bg-cream-dark/20 transition-colors items-center"
-              style={{ gridTemplateColumns: '1fr 80px 180px 60px 80px 60px' }}
-            >
-              <span className="text-sm font-medium text-navy">{t.name}</span>
-              <span className="text-xs text-editorial-muted bg-cream-dark border border-cream-border px-2 py-0.5 rounded w-fit">{t.version}</span>
-              <div className="flex gap-1 flex-wrap">
-                {t.productTypes.map(pt => (
-                  <span key={pt} className="text-2xs bg-navy/8 text-navy border border-navy/15 px-1.5 py-0.5 rounded">{pt}</span>
-                ))}
-              </div>
-              <span className="text-xs text-editorial-muted">{t.fieldCount} fields</span>
-              <span className="text-xs text-editorial-muted/60">{t.updatedAt}</span>
-              <button disabled title="Edit coming soon"
-                className="flex items-center gap-1 text-xs border border-cream-border text-editorial-muted/40 px-2.5 py-1.5 rounded cursor-not-allowed">
-                <Pencil size={11} /> Edit
-              </button>
-            </div>
+          {rows.map(t => (
+            <TemplateRow key={t.id}
+              template={t}
+              isEditing={editingId === t.id}
+              isActing={acting === t.id}
+              onStartEdit={() => setEditingId(t.id)}
+              onCancelEdit={() => setEditingId(null)}
+              onSaveEdit={(patch) => saveEdit(t, patch)}
+              onToggle={() => toggleActive(t)}
+              onDelete={() => deleteTemplate(t)}
+            />
           ))}
+          {rows.length === 0 && (
+            <div className="px-4 py-10 text-center text-sm text-editorial-muted">
+              No templates yet. Add one to override the hardcoded prompt scaffolds.
+            </div>
+          )}
         </div>
       </div>
+
+      <p className="text-2xs text-editorial-muted/60">
+        <span className="font-semibold">{rows.filter(r => r.active).length}</span> of {rows.length} active · Lookup priority: exact (productType + field) → default fallback → hardcoded.
+      </p>
     </div>
   );
 }
 
-// ─── Rules tab ────────────────────────────────────────────────────────────────
+function TemplateRow({
+  template, isEditing, isActing,
+  onStartEdit, onCancelEdit, onSaveEdit, onToggle, onDelete,
+}: {
+  template: LiveTemplate;
+  isEditing: boolean;
+  isActing: boolean;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (patch: Partial<LiveTemplate>) => void;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  const [productType, setProductType] = useState(template.productType);
+  const [field, setField] = useState<TemplateField>(template.field);
+  const [scaffold, setScaffold] = useState(template.scaffold);
+  const [notes, setNotes] = useState(template.notes);
 
-function RulesTab() {
-  const [activeType, setActiveType] = useState(MOCK_RULES[0].type);
-  const current = MOCK_RULES.find(r => r.type === activeType);
+  useEffect(() => {
+    if (isEditing) {
+      setProductType(template.productType);
+      setField(template.field);
+      setScaffold(template.scaffold);
+      setNotes(template.notes);
+    }
+  }, [isEditing, template]);
+
+  if (isEditing) {
+    return (
+      <div className="px-4 py-3 bg-rust/5 space-y-2">
+        <div className="grid grid-cols-2 gap-2">
+          <input value={productType} onChange={e => setProductType(e.target.value)}
+            className="text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust" />
+          <select value={field} onChange={e => setField(e.target.value as TemplateField)}
+            className="text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust bg-white">
+            {TEMPLATE_FIELDS.map(f => <option key={f} value={f}>{FIELD_DISPLAY[f]}</option>)}
+          </select>
+        </div>
+        <textarea value={scaffold} onChange={e => setScaffold(e.target.value)} rows={2}
+          className="w-full text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust resize-none" />
+        <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="notes"
+          className="w-full text-xs border border-cream-border rounded px-2 py-1.5 outline-none focus:border-rust" />
+        <div className="flex gap-2 justify-end">
+          <button onClick={onCancelEdit} className="text-xs text-editorial-muted/60 hover:text-navy">Cancel</button>
+          <button onClick={() => onSaveEdit({ productType, field, scaffold, notes })}
+            disabled={isActing || !productType.trim() || !scaffold.trim()}
+            className="flex items-center gap-1 text-xs bg-rust text-white px-3 py-1.5 rounded hover:bg-rust-dark transition-colors disabled:opacity-40 font-semibold">
+            {isActing && <Loader2 size={10} className="animate-spin" />}
+            Save
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div>
-      <p className="text-sm text-editorial-muted mb-4">AI fill rules and risk thresholds per product type and field.</p>
-      <div className="flex items-start gap-4">
+    <div className={`grid gap-3 px-4 py-3 items-start transition-colors hover:bg-cream-dark/20 ${!template.active ? 'opacity-60' : ''} ${isActing ? 'opacity-50' : ''}`}
+      style={{ gridTemplateColumns: '120px 110px 1fr 70px 70px' }}>
+      <span className="text-xs font-medium text-navy mt-0.5">{template.productType}</span>
+      <span className="text-2xs bg-navy/8 text-navy border border-navy/15 px-1.5 py-0.5 rounded w-fit mt-0.5">{FIELD_DISPLAY[template.field]}</span>
+      <div className="min-w-0">
+        <p className="text-xs text-editorial-text font-mono leading-relaxed">{template.scaffold}</p>
+        {template.notes && <p className="text-2xs text-editorial-muted/60 italic mt-0.5">{template.notes}</p>}
+      </div>
+      <button onClick={onToggle} disabled={isActing}
+        className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded font-medium transition-colors w-fit ${
+          template.active
+            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+            : 'bg-cream-dark text-editorial-muted border border-cream-border hover:bg-cream-border'
+        }`}>
+        {template.active ? <CheckCircle2 size={10} /> : <X size={10} />}
+        {template.active ? 'On' : 'Off'}
+      </button>
+      <div className="flex items-center gap-1">
+        <button onClick={onStartEdit} disabled={isActing}
+          className="w-6 h-6 flex items-center justify-center text-editorial-muted/40 hover:text-navy transition-colors">
+          <Pencil size={11} />
+        </button>
+        <button onClick={onDelete} disabled={isActing}
+          className="w-6 h-6 flex items-center justify-center text-editorial-muted/40 hover:text-red-500 transition-colors">
+          <Trash2 size={11} />
+        </button>
+      </div>
+    </div>
+  );
+}
 
-        <div className="w-36 shrink-0 bg-white rounded border border-cream-border overflow-hidden">
-          {MOCK_RULES.map(rt => (
-            <button key={rt.type} onClick={() => setActiveType(rt.type)}
-              className={`w-full text-left px-3 py-2.5 text-xs border-b border-cream-border/50 last:border-0 transition-colors ${
-                activeType === rt.type
-                  ? 'bg-rust/5 text-rust font-semibold border-l-2 border-rust'
-                  : 'text-editorial-muted hover:bg-cream-dark border-l-2 border-transparent'
-              }`}>
-              {rt.type}
-            </button>
-          ))}
+// ─── Rules tab (derived from live metafield registry) ────────────────────────
+
+function RulesTab({ brand }: { brand: string }) {
+  const [data, setData] = useState<MetafieldRegistryResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const params = brand ? `?brand=${encodeURIComponent(brand)}` : '';
+    wapi<MetafieldRegistryResponse>(`/api/metafields/registry${params}`)
+      .then(r => { if (!cancelled) { setData(r); setError(null); } })
+      .catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load rules.'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [brand]);
+
+  if (loading) return <p className="text-sm text-editorial-muted py-8">Loading rules…</p>;
+  if (error || !data) return <p className="text-sm text-red-500 py-8">{error}</p>;
+
+  const fillMethodLabel = (m: MetafieldRegistryRow['fillMethod']) =>
+    m === 'ai' ? 'AI' : m === 'ocr' ? 'OCR' : 'Manual';
+
+  const fillMethodClass = (m: MetafieldRegistryRow['fillMethod']) =>
+    m === 'ocr'  ? 'bg-amber-100 text-amber-700'
+    : m === 'ai' ? 'bg-rust/10 text-rust'
+    :              'bg-cream-dark text-editorial-muted border border-cream-border';
+
+  const lockLabel = (l: MetafieldRegistryRow['lockState']) =>
+    l === 'compliance_lock' ? 'Compliance'
+    : l === 'manual_lock'   ? 'Manual lock'
+    :                          'Auto';
+
+  const lockClass = (l: MetafieldRegistryRow['lockState']) =>
+    l === 'compliance_lock' ? 'bg-red-100 text-red-700 border border-red-200'
+    : l === 'manual_lock'   ? 'bg-blue-100 text-blue-700 border border-blue-200'
+    :                          'bg-cream-dark text-editorial-muted border border-cream-border';
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-editorial-muted">
+        Fill gate (AI / OCR / Manual) + compliance lock derived from each metafield's registry config. To change a rule, edit the metafield in the Attributes tab.
+      </p>
+
+      <div className="bg-white rounded border border-cream-border shadow-sm overflow-hidden">
+        <div className="grid gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
+          style={{ gridTemplateColumns: '1fr 70px 130px 1fr' }}>
+          <span>Field</span>
+          <span>Gate</span>
+          <span>Compliance</span>
+          <span>Description</span>
         </div>
 
-        <div className="flex-1 bg-white rounded border border-cream-border shadow-sm overflow-hidden">
-          <div className="px-4 py-3 border-b border-cream-border bg-cream-dark flex items-center justify-between">
-            <span className="text-xs font-semibold text-navy">{activeType} — Field Rules</span>
-            <button disabled title="Coming soon"
-              className="flex items-center gap-1 text-xs border border-cream-border text-editorial-muted/40 px-2.5 py-1.5 rounded cursor-not-allowed">
-              <Plus size={11} /> Add Rule
-            </button>
-          </div>
-
-          <div
-            className="grid gap-3 px-4 py-2 bg-cream-dark/50 border-b border-cream-border/60 text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
-            style={{ gridTemplateColumns: '140px 60px 100px 1fr 32px' }}
-          >
-            <span>Field</span><span>Gate</span><span>Compliance</span><span>Description</span><span />
-          </div>
-
-          <div className="divide-y divide-cream-border/60">
-            {current?.rules.map(rule => (
-              <div
-                key={rule.field}
-                className="grid gap-3 px-4 py-3 items-center hover:bg-cream-dark/20 transition-colors"
-                style={{ gridTemplateColumns: '140px 60px 100px 1fr 32px' }}
-              >
-                <code className="text-xs font-mono text-navy bg-cream-dark border border-cream-border px-2 py-0.5 rounded">{rule.field}</code>
-                <span className={`text-xs px-2 py-0.5 rounded-full font-semibold w-fit ${
-                  rule.gate === 'OCR' ? 'bg-amber-100 text-amber-700' : 'bg-rust/10 text-rust'
-                }`}>{rule.gate}</span>
-                <span className={`text-xs px-2 py-0.5 rounded-full font-semibold w-fit ${
-                  rule.compliance === 'Compliance' ? 'bg-red-100 text-red-600'
-                  : rule.compliance === 'Business'  ? 'bg-blue-100 text-blue-700'
-                  : 'bg-cream-dark text-editorial-muted border border-cream-border'
-                }`}>{rule.compliance}</span>
-                <span className="text-xs text-editorial-muted">{rule.desc}</span>
-                <button disabled className="w-6 h-6 flex items-center justify-center text-editorial-muted/30 cursor-not-allowed">
-                  <Pencil size={12} />
-                </button>
+        <div className="divide-y divide-cream-border/60">
+          {data.rows.map(r => {
+            const id = `${r.namespace}.${r.key}`;
+            return (
+              <div key={id}
+                className="grid gap-3 px-4 py-3 items-start hover:bg-cream-dark/20 transition-colors"
+                style={{ gridTemplateColumns: '1fr 70px 130px 1fr' }}>
+                <div className="min-w-0">
+                  <code className="text-xs font-mono text-navy bg-cream-dark border border-cream-border px-2 py-0.5 rounded inline-block max-w-full truncate">{id}</code>
+                  <span className="text-2xs text-editorial-muted/60 ml-2">{r.label}</span>
+                </div>
+                <span className={`text-xs px-2 py-0.5 rounded-full font-semibold w-fit ${fillMethodClass(r.fillMethod)}`}>
+                  {fillMethodLabel(r.fillMethod)}
+                </span>
+                <span className={`text-xs px-2 py-0.5 rounded-full font-medium w-fit ${lockClass(r.lockState)}`}>
+                  {lockLabel(r.lockState)}
+                </span>
+                <span className="text-xs text-editorial-muted leading-relaxed">{r.description || '—'}</span>
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       </div>
     </div>
   );
 }
 
-// ─── Automation tab ───────────────────────────────────────────────────────────
+// ─── Automation tab (live workflows + on/off toggle) ──────────────────────────
+
+interface WorkflowView {
+  key: string;
+  label: string;
+  description: string;
+  autoApplyFields: string[];
+  approvalRequiredFields: string[];
+  enabled: boolean;
+  updatedAt: string;
+}
+
+const TRIGGER_TYPE: Record<string, 'webhook' | 'cron'> = {
+  product_created:  'webhook',
+  product_updated:  'webhook',
+  image_uploaded:   'webhook',
+  discount_created: 'webhook',
+  nightly_audit:    'cron',
+};
+
+interface DriftStatus {
+  lastRun: {
+    startedAt: string;
+    completedAt: string;
+    staleAtStart: number;
+    productsProcessed: number;
+    workflowsApplied: number;
+    workflowsQueued: number;
+    errors: Array<{ productId: string; message: string }>;
+  } | null;
+  nextRunAt: string | null;
+  staleCount: number;
+  intervalDays: number;
+}
 
 function AutomationTab() {
+  const [rows, setRows] = useState<WorkflowView[]>([]);
+  const [drift, setDrift] = useState<DriftStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [runMsg, setRunMsg] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [w, d] = await Promise.all([
+        wapi<{ workflows: WorkflowView[] }>('/api/workflows'),
+        wapi<DriftStatus>('/api/drift/status'),
+      ]);
+      setRows(w.workflows ?? []);
+      setDrift(d);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load automation state');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { load(); }, []);
+
+  async function runDriftNow() {
+    setRunning(true); setRunMsg(null);
+    try {
+      const r = await wapi<DriftStatus['lastRun']>('/api/drift/run', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      const processed = r?.productsProcessed ?? 0;
+      const applied = r?.workflowsApplied ?? 0;
+      const queued = r?.workflowsQueued ?? 0;
+      const errs = r?.errors?.length ?? 0;
+      setRunMsg(`Drift pass complete — ${processed} products processed · ${applied} applied · ${queued} queued${errs ? ` · ${errs} errors` : ''}`);
+      // refresh drift status
+      const d = await wapi<DriftStatus>('/api/drift/status');
+      setDrift(d);
+    } catch (e) {
+      setRunMsg(e instanceof Error ? e.message : 'Drift run failed');
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function toggle(w: WorkflowView) {
+    setActing(w.key);
+    try {
+      const r = await wapi<{ workflow: WorkflowView }>(`/api/workflows/${w.key}`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: !w.enabled }),
+      });
+      setRows(prev => prev.map(row => row.key === w.key ? r.workflow : row));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Toggle failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  if (loading) return <p className="text-sm text-editorial-muted py-8">Loading workflows…</p>;
+
   return (
-    <div>
-      <p className="text-sm text-editorial-muted mb-3">Event-based and scheduled workflows that run automatically.</p>
+    <div className="space-y-3">
+      <p className="text-sm text-editorial-muted">
+        Event-based and scheduled workflows. Toggle Off to stop a workflow from firing automatically — UI runs and webhook handlers both honor the gate.
+      </p>
 
-      <div
-        className="grid gap-4 px-4 py-2.5 bg-cream-dark border border-cream-border rounded-t text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
-        style={{ gridTemplateColumns: '1fr 200px 80px 120px 60px' }}
-      >
-        <span>Workflow</span><span>Trigger</span><span>Status</span><span>Last Run</span><span />
-      </div>
+      {error && (
+        <div className="px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-center gap-2">
+          <AlertCircle size={12} /> {error}
+          <button onClick={() => setError(null)} className="ml-auto"><X size={11} /></button>
+        </div>
+      )}
 
-      <div className="bg-white border border-t-0 border-cream-border rounded-b shadow-sm divide-y divide-cream-border/60">
-        {MOCK_WORKFLOWS.map(w => (
-          <div
-            key={w.id}
-            className="grid gap-4 px-4 py-3 hover:bg-cream-dark/20 transition-colors items-center"
-            style={{ gridTemplateColumns: '1fr 200px 80px 120px 60px' }}
-          >
-            <div>
-              <p className="text-sm font-medium text-navy">{w.name}</p>
-              <p className="text-2xs text-editorial-muted/60 mt-0.5">{w.ops.join(' → ')}</p>
+      {/* Drift cron status + manual run */}
+      {drift && (
+        <div className="bg-white border border-cream-border rounded p-4">
+          <div className="flex items-start gap-4">
+            <div className="flex items-center gap-2 shrink-0">
+              <Clock size={14} className="text-rust" />
+              <span className="text-sm font-semibold text-navy">Drift refresh</span>
             </div>
-
-            <div className="flex items-center gap-1.5 text-xs text-editorial-muted">
-              {w.triggerType === 'cron'
-                ? <Clock size={11} className="text-editorial-muted/50 shrink-0" />
-                : <Webhook size={11} className="text-editorial-muted/50 shrink-0" />
-              }
-              <span className="truncate">{w.trigger}</span>
+            <div className="flex-1 min-w-0 grid grid-cols-3 gap-4 text-xs">
+              <div>
+                <p className="text-2xs font-semibold text-editorial-muted uppercase tracking-wider">Cadence</p>
+                <p className="text-navy mt-0.5">every {drift.intervalDays} days</p>
+              </div>
+              <div>
+                <p className="text-2xs font-semibold text-editorial-muted uppercase tracking-wider">Stale products</p>
+                <p className={`mt-0.5 ${drift.staleCount > 0 ? 'text-rust font-semibold' : 'text-navy'}`}>{drift.staleCount} pending re-eval</p>
+              </div>
+              <div>
+                <p className="text-2xs font-semibold text-editorial-muted uppercase tracking-wider">Next auto-run</p>
+                <p className="text-navy mt-0.5">
+                  {drift.nextRunAt
+                    ? new Date(drift.nextRunAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                    : '—'}
+                </p>
+              </div>
             </div>
-
-            <span className={`text-xs font-semibold px-2 py-0.5 rounded-full w-fit ${
-              w.status === 'active'
-                ? 'bg-emerald-100 text-emerald-700'
-                : 'bg-cream-dark text-editorial-muted border border-cream-border'
-            }`}>
-              {w.status}
-            </span>
-
-            <span className="text-xs text-editorial-muted/60">
-              {w.lastRun ? timeAgo(w.lastRun) : '—'}
-            </span>
-
-            <button disabled title="Edit coming soon"
-              className="flex items-center gap-1 text-xs border border-cream-border text-editorial-muted/40 px-2.5 py-1.5 rounded cursor-not-allowed w-fit">
-              <Pencil size={11} /> Edit
+            <button onClick={runDriftNow} disabled={running}
+              className="flex items-center gap-1.5 text-xs bg-rust hover:bg-rust-dark text-white px-3 py-2 rounded transition-colors disabled:opacity-60 font-semibold shrink-0">
+              {running ? <Loader2 size={11} className="animate-spin" /> : <Zap size={11} />}
+              {running ? 'Running…' : 'Run drift now'}
             </button>
           </div>
-        ))}
+          {runMsg && (
+            <div className="mt-3 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded text-xs text-emerald-700 flex items-center gap-2">
+              <CheckCircle2 size={11} /> {runMsg}
+              <button onClick={() => setRunMsg(null)} className="ml-auto"><X size={10} /></button>
+            </div>
+          )}
+          {drift.lastRun && (
+            <p className="mt-2 text-2xs text-editorial-muted/60">
+              Last run: {new Date(drift.lastRun.completedAt).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })} —
+              {' '}{drift.lastRun.productsProcessed} processed · {drift.lastRun.workflowsApplied} applied · {drift.lastRun.workflowsQueued} queued
+              {drift.lastRun.errors.length > 0 && <> · <span className="text-red-600">{drift.lastRun.errors.length} errors</span></>}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-4 px-4 py-2.5 bg-cream-dark border border-cream-border rounded-t text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
+        style={{ gridTemplateColumns: '1fr 110px 1fr 70px' }}>
+        <span>Workflow</span>
+        <span>Trigger</span>
+        <span>Fields touched</span>
+        <span>Enabled</span>
+      </div>
+
+      <div className="bg-white border border-t-0 border-cream-border rounded-b shadow-sm divide-y divide-cream-border/60 -mt-3">
+        {rows.map(w => {
+          const triggerType = TRIGGER_TYPE[w.key] ?? 'webhook';
+          return (
+            <div key={w.key}
+              className={`grid gap-4 px-4 py-3 items-start hover:bg-cream-dark/20 transition-colors ${!w.enabled ? 'opacity-60' : ''}`}
+              style={{ gridTemplateColumns: '1fr 110px 1fr 70px' }}>
+              <div>
+                <p className="text-sm font-medium text-navy">{w.label}</p>
+                <p className="text-2xs text-editorial-muted/70 mt-0.5">{w.description}</p>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs text-editorial-muted">
+                {triggerType === 'cron'
+                  ? <Clock size={11} className="text-editorial-muted/50 shrink-0" />
+                  : <Webhook size={11} className="text-editorial-muted/50 shrink-0" />}
+                <span className="truncate">{w.key}</span>
+              </div>
+
+              <div className="space-y-1">
+                {w.autoApplyFields.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    <span className="text-2xs text-editorial-muted/60">auto:</span>
+                    {w.autoApplyFields.map(f => (
+                      <span key={f} className="text-2xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.5 rounded">
+                        {f}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {w.approvalRequiredFields.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    <span className="text-2xs text-editorial-muted/60">queued:</span>
+                    {w.approvalRequiredFields.map(f => (
+                      <span key={f} className="text-2xs bg-amber-50 text-amber-700 border border-amber-200 px-1.5 py-0.5 rounded">
+                        {f}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button onClick={() => toggle(w)} disabled={acting === w.key}
+                className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded font-medium transition-colors w-fit h-fit ${
+                  w.enabled
+                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                    : 'bg-cream-dark text-editorial-muted border border-cream-border hover:bg-cream-border'
+                }`}>
+                {acting === w.key ? <Loader2 size={10} className="animate-spin" /> : (w.enabled ? <CheckCircle2 size={10} /> : <X size={10} />)}
+                {w.enabled ? 'On' : 'Off'}
+              </button>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -414,10 +1107,6 @@ function IntegrationCard({
             className="flex items-center gap-1.5 text-xs border border-cream-border text-editorial-text px-3 py-1.5 rounded hover:bg-cream-dark transition-colors disabled:opacity-60">
             {testState === 'testing' ? <Loader2 size={11} className="animate-spin" /> : <CheckCircle2 size={11} />}
             {testState === 'testing' ? 'Testing…' : 'Test Connection'}
-          </button>
-          <button disabled title="Set env variable directly"
-            className="flex items-center gap-1 text-xs border border-cream-border text-editorial-muted/40 px-3 py-1.5 rounded cursor-not-allowed">
-            <Key size={11} /> Manage Key
           </button>
         </div>
       </div>
@@ -634,10 +1323,6 @@ function IntegrationsTab() {
                 <code className="text-2xs text-editorial-muted/60 font-mono">{p.key}</code>
               </div>
               <span className="text-2xs text-editorial-muted/50 bg-cream-dark border border-cream-border px-2 py-0.5 rounded">Unknown</span>
-              <button disabled title="Set env variable to configure"
-                className="flex items-center gap-1 text-xs border border-cream-border text-editorial-muted/40 px-3 py-1.5 rounded cursor-not-allowed">
-                <Key size={11} /> Manage Key
-              </button>
             </div>
           ))}
         </div>
@@ -659,9 +1344,34 @@ const BREADCRUMB_PREVIEWS = [
   { type: 'Combo/Kit',  path: ['Home', 'Bundles', '{product}'] },
 ];
 
-function BreadcrumbsTab() {
+function BreadcrumbsTab({ brand }: { brand: string }) {
   const [separator, setSeparator] = useState('/');
   const [maxDepth, setMaxDepth]   = useState(4);
+  const [regenState, setRegenState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
+  const [regenMsg, setRegenMsg]   = useState<string | null>(null);
+
+  async function regenerateAll() {
+    setRegenState('running'); setRegenMsg(null);
+    try {
+      const res = await wapi<{ summary?: { queued?: number; autoApplied?: number } }>('/api/run', {
+        method: 'POST',
+        body: JSON.stringify({
+          scope: brand ? { type: 'all' as const, brand } : { type: 'all' as const },
+          categories: ['breadcrumbs'],
+          dryRun: false,
+          minConfidenceForAutoApply: 85,
+          actor: 'ui-breadcrumbs-regen',
+        }),
+      });
+      const queued = res?.summary?.queued ?? 0;
+      const auto = res?.summary?.autoApplied ?? 0;
+      setRegenState('done');
+      setRegenMsg(`Regenerated breadcrumbs — ${auto} applied · ${queued} queued for review`);
+    } catch (e) {
+      setRegenState('error');
+      setRegenMsg(e instanceof Error ? e.message : 'Regenerate failed');
+    }
+  }
 
   function renderPath(path: string[]) {
     const trimmed = path.slice(0, maxDepth + 1); // +1 for the product node
@@ -718,13 +1428,30 @@ function BreadcrumbsTab() {
           <span className="text-2xs text-editorial-muted/50">levels</span>
         </div>
 
-        <div className="ml-auto">
-          <button disabled title="Coming soon"
-            className="flex items-center gap-1.5 text-xs border border-cream-border text-editorial-muted/40 px-3 py-1.5 rounded cursor-not-allowed">
-            <RefreshCw size={11} /> Regenerate All
+        <div className="ml-auto flex items-center gap-2">
+          <button onClick={regenerateAll} disabled={regenState === 'running'}
+            className="flex items-center gap-1.5 text-xs bg-rust hover:bg-rust-dark text-white px-3 py-2 rounded transition-colors disabled:opacity-60 font-semibold">
+            {regenState === 'running'
+              ? <Loader2 size={11} className="animate-spin" />
+              : <RefreshCw size={11} />}
+            {regenState === 'running' ? 'Regenerating…' : 'Regenerate All'}
           </button>
         </div>
       </div>
+
+      {regenMsg && (
+        <div className={`flex items-center gap-2 px-4 py-2 rounded border text-xs ${
+          regenState === 'error'
+            ? 'bg-red-50 border-red-200 text-red-700'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+        }`}>
+          {regenState === 'error' ? <AlertCircle size={12} /> : <CheckCircle2 size={12} />}
+          <span>{regenMsg}</span>
+          <button onClick={() => { setRegenMsg(null); setRegenState('idle'); }} className="ml-auto opacity-60 hover:opacity-100">
+            <X size={11} />
+          </button>
+        </div>
+      )}
 
       {/* Collection hierarchy preview */}
       <div className="bg-white rounded border border-cream-border shadow-sm overflow-hidden">
@@ -752,45 +1479,129 @@ function BreadcrumbsTab() {
   );
 }
 
-// ─── Catalog Mapping tab ──────────────────────────────────────────────────────
+// ─── Tag Mappings tab (live, editable) ────────────────────────────────────────
 
-interface MappingRow {
+interface TagMapping {
   id: string;
   tagPrefix: string;
   targetField: string;
   example: string;
   active: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
-const INIT_MAPPINGS: MappingRow[] = [
-  { id: 'm1', tagPrefix: 'skin_type:',   targetField: 'custom.skin_concerns',   example: 'skin_type:oily → Oily Skin',           active: true  },
-  { id: 'm2', tagPrefix: 'spf:',         targetField: 'custom.spf_value',        example: 'spf:50 → SPF 50',                     active: true  },
-  { id: 'm3', tagPrefix: 'ingredient:',  targetField: 'custom.key_ingredients',  example: 'ingredient:niacinamide → Niacinamide', active: true  },
-  { id: 'm4', tagPrefix: 'concern:',     targetField: 'custom.skin_concerns',    example: 'concern:acne → Acne',                 active: true  },
-  { id: 'm5', tagPrefix: 'free_from:',   targetField: 'custom.free_from',        example: 'free_from:paraben → Paraben-free',    active: true  },
-  { id: 'm6', tagPrefix: 'size:',        targetField: 'variants.option',         example: 'size:50ml → 50 ml',                   active: false },
-  { id: 'm7', tagPrefix: 'pack_of:',     targetField: 'custom.bundle_components',example: 'pack_of:3 → Bundle of 3',             active: false },
-  { id: 'm8', tagPrefix: 'collection:',  targetField: 'shopify.collection',      example: 'collection:sunscreen → Sunscreen',    active: true  },
-];
+function TagMappingsTab() {
+  const [rows, setRows] = useState<TagMapping[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState({ tagPrefix: '', targetField: '', example: '' });
+  const [acting, setActing] = useState<string | null>(null);
 
-function CatalogMappingTab() {
-  const [rows, setRows] = useState(INIT_MAPPINGS);
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await wapi<{ mappings: TagMapping[] }>('/api/tag-mappings');
+      setRows(r.mappings ?? []);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load mappings');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { load(); }, []);
 
-  const toggleActive = (id: string) =>
-    setRows(prev => prev.map(r => r.id === id ? { ...r, active: !r.active } : r));
+  async function toggleActive(m: TagMapping) {
+    setActing(m.id);
+    try {
+      const r = await wapi<{ mapping: TagMapping }>(`/api/tag-mappings/${m.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ active: !m.active }),
+      });
+      setRows(prev => prev.map(row => row.id === m.id ? r.mapping : row));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Toggle failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function saveEdit(m: TagMapping, patch: Partial<TagMapping>) {
+    setActing(m.id);
+    try {
+      const r = await wapi<{ mapping: TagMapping }>(`/api/tag-mappings/${m.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      });
+      setRows(prev => prev.map(row => row.id === m.id ? r.mapping : row));
+      setEditingId(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function deleteMapping(m: TagMapping) {
+    if (!confirm(`Delete mapping "${m.tagPrefix}" → "${m.targetField}"?`)) return;
+    setActing(m.id);
+    try {
+      await wapi(`/api/tag-mappings/${m.id}`, { method: 'DELETE' });
+      setRows(prev => prev.filter(row => row.id !== m.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Delete failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function createMapping() {
+    if (!draft.tagPrefix.trim() || !draft.targetField.trim()) return;
+    setActing('new');
+    try {
+      const r = await wapi<{ mapping: TagMapping }>('/api/tag-mappings', {
+        method: 'POST',
+        body: JSON.stringify(draft),
+      });
+      setRows(prev => [...prev, r.mapping]);
+      setDraft({ tagPrefix: '', targetField: '', example: '' });
+      setAdding(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Create failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  if (loading) return <p className="text-sm text-editorial-muted py-8">Loading mappings…</p>;
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-editorial-muted">
-        Map Shopify product tag prefixes to structured attribute fields. Active mappings are applied during attribute sync.
-      </p>
+      <div className="flex items-baseline justify-between">
+        <p className="text-sm text-editorial-muted">
+          Map Shopify product tag prefixes to structured attribute fields. Active mappings are applied during attribute sync.
+        </p>
+        {!adding && (
+          <button onClick={() => setAdding(true)}
+            className="flex items-center gap-1.5 text-xs border border-cream-border text-editorial-text px-3 py-1.5 rounded hover:bg-cream-dark transition-colors">
+            <Plus size={11} /> Add Mapping
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <div className="px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-center gap-2">
+          <AlertCircle size={12} /> {error}
+          <button onClick={() => setError(null)} className="ml-auto"><X size={11} /></button>
+        </div>
+      )}
 
       <div className="bg-white rounded border border-cream-border shadow-sm overflow-hidden">
-        {/* Header */}
-        <div
-          className="grid gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
-          style={{ gridTemplateColumns: '140px 200px 1fr 70px 32px' }}
-        >
+        <div className="grid gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
+          style={{ gridTemplateColumns: '140px 200px 1fr 70px 70px' }}>
           <span>Tag Prefix</span>
           <span>Target Field</span>
           <span>Example</span>
@@ -798,50 +1609,138 @@ function CatalogMappingTab() {
           <span />
         </div>
 
-        <div className="divide-y divide-cream-border/60">
-          {rows.map(r => (
-            <div
-              key={r.id}
-              className={`grid gap-3 px-4 py-3 items-center transition-colors hover:bg-cream-dark/20 ${!r.active ? 'opacity-50' : ''}`}
-              style={{ gridTemplateColumns: '140px 200px 1fr 70px 32px' }}
-            >
-              <code className="text-xs font-mono font-semibold text-rust bg-rust/8 border border-rust/20 px-2 py-0.5 rounded">
-                {r.tagPrefix}
-              </code>
-
-              <code className="text-xs font-mono text-navy bg-cream-dark border border-cream-border px-2 py-0.5 rounded truncate">
-                {r.targetField}
-              </code>
-
-              <span className="text-xs text-editorial-muted/70 italic truncate">{r.example}</span>
-
-              <button
-                onClick={() => toggleActive(r.id)}
-                className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded font-medium transition-colors w-fit ${
-                  r.active
-                    ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                    : 'bg-cream-dark text-editorial-muted border border-cream-border hover:bg-cream-border'
-                }`}
-              >
-                {r.active ? <CheckCircle2 size={10} /> : <X size={10} />}
-                {r.active ? 'On' : 'Off'}
+        {adding && (
+          <div className="grid gap-3 px-4 py-3 items-center bg-rust/5 border-b border-cream-border/60"
+            style={{ gridTemplateColumns: '140px 200px 1fr 70px 70px' }}>
+            <input value={draft.tagPrefix} onChange={e => setDraft(d => ({ ...d, tagPrefix: e.target.value }))}
+              placeholder="size:" autoFocus
+              className="text-xs font-mono border border-cream-border rounded px-2 py-1 outline-none focus:border-rust" />
+            <input value={draft.targetField} onChange={e => setDraft(d => ({ ...d, targetField: e.target.value }))}
+              placeholder="custom.size"
+              className="text-xs font-mono border border-cream-border rounded px-2 py-1 outline-none focus:border-rust" />
+            <input value={draft.example} onChange={e => setDraft(d => ({ ...d, example: e.target.value }))}
+              placeholder="size:50ml → 50 ml"
+              className="text-xs italic border border-cream-border rounded px-2 py-1 outline-none focus:border-rust" />
+            <span className="text-2xs text-editorial-muted/60">on by default</span>
+            <div className="flex items-center gap-1.5">
+              <button onClick={createMapping} disabled={acting === 'new' || !draft.tagPrefix.trim() || !draft.targetField.trim()}
+                className="text-xs bg-rust text-white px-2 py-1 rounded hover:bg-rust-dark transition-colors disabled:opacity-40">
+                {acting === 'new' ? <Loader2 size={10} className="animate-spin" /> : 'Save'}
               </button>
-
-              <button disabled className="w-6 h-6 flex items-center justify-center text-editorial-muted/30 cursor-not-allowed">
-                <Pencil size={12} />
+              <button onClick={() => { setAdding(false); setDraft({ tagPrefix: '', targetField: '', example: '' }); }}
+                className="text-xs text-editorial-muted/60 hover:text-navy">
+                <X size={11} />
               </button>
             </div>
+          </div>
+        )}
+
+        <div className="divide-y divide-cream-border/60">
+          {rows.map(r => (
+            <MappingRow key={r.id}
+              mapping={r}
+              isEditing={editingId === r.id}
+              isActing={acting === r.id}
+              onStartEdit={() => setEditingId(r.id)}
+              onCancelEdit={() => setEditingId(null)}
+              onSaveEdit={(patch) => saveEdit(r, patch)}
+              onToggle={() => toggleActive(r)}
+              onDelete={() => deleteMapping(r)}
+            />
           ))}
+
+          {rows.length === 0 && !adding && (
+            <div className="px-4 py-10 text-center text-sm text-editorial-muted">
+              No tag mappings yet. Add one to start translating Shopify tags into metafields.
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="flex items-center justify-between">
-        <p className="text-2xs text-editorial-muted/60">
-          <span className="font-semibold">{rows.filter(r => r.active).length}</span> of {rows.length} mappings active
-        </p>
-        <button disabled title="Coming soon"
-          className="flex items-center gap-1.5 text-xs border border-cream-border text-editorial-muted/40 px-3 py-1.5 rounded cursor-not-allowed">
-          <Plus size={11} /> Add Mapping
+      <p className="text-2xs text-editorial-muted/60">
+        <span className="font-semibold">{rows.filter(r => r.active).length}</span> of {rows.length} mappings active
+      </p>
+    </div>
+  );
+}
+
+function MappingRow({
+  mapping, isEditing, isActing,
+  onStartEdit, onCancelEdit, onSaveEdit, onToggle, onDelete,
+}: {
+  mapping: TagMapping;
+  isEditing: boolean;
+  isActing: boolean;
+  onStartEdit: () => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (patch: Partial<TagMapping>) => void;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  const [tagPrefix, setTagPrefix] = useState(mapping.tagPrefix);
+  const [targetField, setTargetField] = useState(mapping.targetField);
+  const [example, setExample] = useState(mapping.example);
+
+  useEffect(() => {
+    if (isEditing) {
+      setTagPrefix(mapping.tagPrefix);
+      setTargetField(mapping.targetField);
+      setExample(mapping.example);
+    }
+  }, [isEditing, mapping]);
+
+  if (isEditing) {
+    return (
+      <div className="grid gap-3 px-4 py-3 items-center bg-rust/5"
+        style={{ gridTemplateColumns: '140px 200px 1fr 70px 70px' }}>
+        <input value={tagPrefix} onChange={e => setTagPrefix(e.target.value)}
+          className="text-xs font-mono border border-cream-border rounded px-2 py-1 outline-none focus:border-rust" />
+        <input value={targetField} onChange={e => setTargetField(e.target.value)}
+          className="text-xs font-mono border border-cream-border rounded px-2 py-1 outline-none focus:border-rust" />
+        <input value={example} onChange={e => setExample(e.target.value)}
+          className="text-xs italic border border-cream-border rounded px-2 py-1 outline-none focus:border-rust" />
+        <span className="text-2xs text-editorial-muted/60">{mapping.active ? 'on' : 'off'}</span>
+        <div className="flex items-center gap-1.5">
+          <button onClick={() => onSaveEdit({ tagPrefix, targetField, example })}
+            disabled={isActing || !tagPrefix.trim() || !targetField.trim()}
+            className="text-xs bg-rust text-white px-2 py-1 rounded hover:bg-rust-dark transition-colors disabled:opacity-40">
+            {isActing ? <Loader2 size={10} className="animate-spin" /> : 'Save'}
+          </button>
+          <button onClick={onCancelEdit} className="text-xs text-editorial-muted/60 hover:text-navy">
+            <X size={11} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`grid gap-3 px-4 py-3 items-center transition-colors hover:bg-cream-dark/20 ${!mapping.active ? 'opacity-60' : ''} ${isActing ? 'opacity-50' : ''}`}
+      style={{ gridTemplateColumns: '140px 200px 1fr 70px 70px' }}>
+      <code className="text-xs font-mono font-semibold text-rust bg-rust/8 border border-rust/20 px-2 py-0.5 rounded">
+        {mapping.tagPrefix}
+      </code>
+      <code className="text-xs font-mono text-navy bg-cream-dark border border-cream-border px-2 py-0.5 rounded truncate">
+        {mapping.targetField}
+      </code>
+      <span className="text-xs text-editorial-muted/70 italic truncate">{mapping.example || '—'}</span>
+      <button onClick={onToggle} disabled={isActing}
+        className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded font-medium transition-colors w-fit ${
+          mapping.active
+            ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+            : 'bg-cream-dark text-editorial-muted border border-cream-border hover:bg-cream-border'
+        }`}>
+        {mapping.active ? <CheckCircle2 size={10} /> : <X size={10} />}
+        {mapping.active ? 'On' : 'Off'}
+      </button>
+      <div className="flex items-center gap-1">
+        <button onClick={onStartEdit} disabled={isActing}
+          className="w-6 h-6 flex items-center justify-center text-editorial-muted/40 hover:text-navy transition-colors">
+          <Pencil size={11} />
+        </button>
+        <button onClick={onDelete} disabled={isActing}
+          className="w-6 h-6 flex items-center justify-center text-editorial-muted/40 hover:text-red-500 transition-colors">
+          <Trash2 size={11} />
         </button>
       </div>
     </div>
@@ -850,7 +1749,7 @@ function CatalogMappingTab() {
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
-export default function ConfigScreen() {
+export default function ConfigScreen({ brand }: { brand: string }) {
   const [tab, setTab] = useState<ConfigTab>('attributes');
 
   return (
@@ -863,7 +1762,7 @@ export default function ConfigScreen() {
       </div>
 
       {/* Tab bar */}
-      <div className="flex items-center gap-0 border-b border-cream-border mb-6 overflow-x-auto">
+      <div className="flex items-center gap-0 border-b border-cream-border mb-3 overflow-x-auto">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -880,13 +1779,18 @@ export default function ConfigScreen() {
         ))}
       </div>
 
-      {tab === 'attributes'      && <AttributesTab />}
+      {/* Hint for the active tab — plain-English explanation of what this tab controls */}
+      <div className="mb-5 px-3 py-2 rounded bg-cream-dark/40 border border-cream-border text-xs text-editorial-text/85">
+        {TABS.find(t => t.id === tab)?.hint}
+      </div>
+
+      {tab === 'attributes'      && <AttributesTab brand={brand} />}
       {tab === 'templates'       && <TemplatesTab />}
-      {tab === 'rules'           && <RulesTab />}
+      {tab === 'rules'           && <RulesTab brand={brand} />}
       {tab === 'automation'      && <AutomationTab />}
       {tab === 'integrations'    && <IntegrationsTab />}
-      {tab === 'breadcrumbs'     && <BreadcrumbsTab />}
-      {tab === 'catalog-mapping' && <CatalogMappingTab />}
+      {tab === 'breadcrumbs'     && <BreadcrumbsTab brand={brand} />}
+      {tab === 'tag-mappings'    && <TagMappingsTab />}
     </div>
   );
 }

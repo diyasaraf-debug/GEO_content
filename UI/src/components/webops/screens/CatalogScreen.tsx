@@ -1146,6 +1146,8 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
   const [acting, setActing] = useState<string | null>(null);
   const [filter, setFilter] = useState<ActivityFilter>('all');
   const [typeFilter, setTypeFilter] = useState<ActivityFieldType>('all');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkReverting, setBulkReverting] = useState(false);
 
@@ -1199,7 +1201,9 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
 
   if (loading) return <div className="py-8 text-center text-sm text-editorial-muted">Loading activity…</div>;
 
-  // Apply filter chips + type filter
+  // Apply filter chips + type filter + date range
+  const fromMs = dateFrom ? new Date(dateFrom + 'T00:00:00').getTime() : null;
+  const toMs = dateTo ? new Date(dateTo + 'T23:59:59').getTime() : null;
   const filtered = entries.filter(e => {
     // Status chip
     if (filter === 'shopify' && !e.shopifyApplied) return false;
@@ -1208,6 +1212,10 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
     if (filter === 'failed' && !(e.status === 'failure' || (e.action === 'suggestion_applied' && !e.shopifyApplied))) return false;
     // Type filter
     if (typeFilter !== 'all' && categoriseField(e) !== typeFilter) return false;
+    // Date range
+    const t = new Date(e.timestamp).getTime();
+    if (fromMs != null && t < fromMs) return false;
+    if (toMs != null && t > toMs) return false;
     return true;
   });
 
@@ -1309,6 +1317,29 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
             <option value="variant">Variant</option>
           </select>
         </div>
+        <div className="flex items-center gap-1.5">
+          <label className="text-2xs uppercase tracking-wider text-editorial-muted">From</label>
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={e => setDateFrom(e.target.value)}
+            className="text-xs border border-cream-border rounded px-2 py-1 bg-white text-navy"
+          />
+          <label className="text-2xs uppercase tracking-wider text-editorial-muted">To</label>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={e => setDateTo(e.target.value)}
+            className="text-xs border border-cream-border rounded px-2 py-1 bg-white text-navy"
+          />
+          {(dateFrom || dateTo || typeFilter !== 'all' || filter !== 'all') && (
+            <button
+              onClick={() => { setDateFrom(''); setDateTo(''); setTypeFilter('all'); setFilter('all'); }}
+              className="text-2xs text-editorial-muted hover:text-rust underline">
+              Clear
+            </button>
+          )}
+        </div>
         {selected.size > 0 && (
           <button
             onClick={bulkRevert}
@@ -1360,63 +1391,85 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
               <div className="flex-1 h-px bg-cream-border" />
             </div>
             <div className="bg-white rounded border border-cream-border overflow-hidden">
+              <div className="grid grid-cols-[36px_110px_110px_160px_1fr_80px_90px] gap-3 px-3 py-2 bg-cream-dark border-b border-cream-border text-2xs font-semibold uppercase tracking-wider text-editorial-muted">
+                <span></span>
+                <span>Date</span>
+                <span>Status</span>
+                <span>Field</span>
+                <span>Change</span>
+                <span>By</span>
+                <span>Action</span>
+              </div>
               <div className="divide-y divide-cream-border/60">
                 {group.rows.map(e => {
               const rb = rollbackByAuditId.get(e.id);
               const isImage = e.entityType === 'image';
               return (
-                <div key={e.id} className={`px-4 py-3 hover:bg-cream-dark/20 transition-colors ${acting === rb?.id ? 'opacity-50' : ''}`}>
-                  <div className="flex items-start gap-3">
-                    {/* Select checkbox (only for revertable rows) */}
-                    {rb ? (
-                      <input
-                        type="checkbox"
-                        checked={selected.has(e.id)}
-                        onChange={() => toggleSelect(e.id)}
-                        className="mt-0.5 cursor-pointer shrink-0"
-                      />
-                    ) : (
-                      <span className="w-3 shrink-0" /> /* spacer to keep alignment */
+                <div key={e.id}
+                  className={`grid grid-cols-[36px_110px_110px_160px_1fr_80px_90px] gap-3 px-3 py-2.5 items-start hover:bg-cream-dark/20 transition-colors ${acting === rb?.id ? 'opacity-50' : ''}`}>
+                  {/* Checkbox or spacer */}
+                  {rb ? (
+                    <input
+                      type="checkbox"
+                      checked={selected.has(e.id)}
+                      onChange={() => toggleSelect(e.id)}
+                      className="mt-0.5 cursor-pointer"
+                    />
+                  ) : (
+                    <span />
+                  )}
+
+                  {/* Date */}
+                  <div className="text-2xs text-editorial-muted/70 pt-0.5 font-mono">
+                    {new Date(e.timestamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </div>
+
+                  {/* Status */}
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className={`text-2xs px-1.5 py-0.5 rounded border font-medium ${ACTION_COLOR[e.action] ?? 'bg-cream-dark text-editorial-muted border-cream-border'}`}>
+                      {ACTION_LABEL[e.action] ?? e.action}
+                    </span>
+                    {e.shopifyApplied && (
+                      <span className="text-2xs text-emerald-600 flex items-center gap-0.5">
+                        <CheckCircle2 size={9} /> Shopify
+                      </span>
                     )}
+                  </div>
 
-                    {/* Time gutter */}
-                    <div className="text-2xs text-editorial-muted/50 w-24 shrink-0 pt-0.5 font-mono">
-                      {new Date(e.timestamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                    </div>
+                  {/* Field */}
+                  <div className="min-w-0">
+                    {e.field ? (
+                      <code className="text-2xs font-mono text-navy bg-cream-dark border border-cream-border px-1.5 py-0.5 rounded inline-block max-w-full truncate" title={e.field}>
+                        {e.field}
+                      </code>
+                    ) : (
+                      <span className="text-2xs text-editorial-muted/40">—</span>
+                    )}
+                    {isImage && (
+                      <span className="block text-2xs text-editorial-muted/50 italic mt-0.5">(image)</span>
+                    )}
+                  </div>
 
-                    {/* Body */}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                        <span className={`text-2xs px-1.5 py-0.5 rounded border font-medium ${ACTION_COLOR[e.action] ?? 'bg-cream-dark text-editorial-muted border-cream-border'}`}>
-                          {ACTION_LABEL[e.action] ?? e.action}
-                        </span>
-                        {e.field && (
-                          <code className="text-2xs font-mono text-navy bg-cream-dark border border-cream-border px-1.5 py-0.5 rounded">
-                            {e.field}
-                          </code>
-                        )}
-                        {isImage && (
-                          <span className="text-2xs text-editorial-muted/50 italic">(image)</span>
-                        )}
-                        {e.shopifyApplied && (
-                          <span className="text-2xs text-emerald-600 flex items-center gap-0.5">
-                            <CheckCircle2 size={9} /> Shopify
-                          </span>
-                        )}
-                        <span className="text-2xs text-editorial-muted/50 ml-auto">{e.actor}</span>
-                      </div>
-                      <p className="text-xs text-editorial-text/85 leading-relaxed">{e.message}</p>
-                      {e.suggestion?.proposedValue !== undefined && (
-                        <p className="text-2xs text-editorial-muted/60 italic mt-0.5 truncate">
-                          → {fmtPreview(e.suggestion.proposedValue)}
-                        </p>
-                      )}
-                    </div>
+                  {/* Change (message + proposed value) */}
+                  <div className="min-w-0">
+                    <p className="text-xs text-editorial-text/85 leading-relaxed line-clamp-2" title={e.message}>{e.message}</p>
+                    {e.suggestion?.proposedValue !== undefined && (
+                      <p className="text-2xs text-editorial-muted/60 italic mt-0.5 truncate" title={fmtPreview(e.suggestion.proposedValue)}>
+                        → {fmtPreview(e.suggestion.proposedValue)}
+                      </p>
+                    )}
+                  </div>
 
-                    {/* Revert action */}
+                  {/* Actor (By) */}
+                  <div className="text-2xs text-editorial-muted/70 pt-0.5 truncate" title={e.actor}>
+                    {e.actor}
+                  </div>
+
+                  {/* Revert action */}
+                  <div>
                     {rb && (
                       <button onClick={() => revert(rb)} disabled={acting === rb.id}
-                        className="flex items-center gap-1 text-xs text-editorial-muted hover:text-rust border border-cream-border hover:border-rust/40 px-2 py-1 rounded transition-colors disabled:opacity-50 shrink-0">
+                        className="flex items-center gap-1 text-xs text-editorial-muted hover:text-rust border border-cream-border hover:border-rust/40 px-2 py-1 rounded transition-colors disabled:opacity-50">
                         {acting === rb.id
                           ? <Loader2 size={11} className="animate-spin" />
                           : <ArrowLeft size={11} />}
