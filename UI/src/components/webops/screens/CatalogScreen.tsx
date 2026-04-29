@@ -7,39 +7,24 @@ import {
 } from 'lucide-react';
 import { wapi, type FillRateEntry, type Product } from '../webops-api';
 
-// ─── Mock collections ─────────────────────────────────────────────────────────
+// ─── Collection types (live from /api/collections) ───────────────────────────
 
 interface CatalogCollection {
   id: string;
-  name: string;
+  title: string;
   handle: string;
-  type: 'smart' | 'manual';
+  descriptionHtml?: string;
   productCount: number;
-  brand: string;     // 'all' = cross-brand
+  type: 'smart' | 'manual';
   condition?: string;
 }
 
-const MOCK_ALL_COLLECTIONS: CatalogCollection[] = [
-  { id: 'col-1',  name: 'Best Sellers',       handle: 'best-sellers',      type: 'smart',  productCount: 42, brand: 'all',           condition: 'tag = best-seller'          },
-  { id: 'col-2',  name: 'Sunscreen',           handle: 'sunscreen',         type: 'manual', productCount: 18, brand: 'all'                                                     },
-  { id: 'col-3',  name: 'Serums',              handle: 'serums',            type: 'manual', productCount: 24, brand: 'all'                                                     },
-  { id: 'col-4',  name: 'New Arrivals',        handle: 'new-arrivals',      type: 'smart',  productCount: 15, brand: 'all',           condition: 'created_at > 30 days ago'   },
-  { id: 'col-5',  name: 'Vitamin C Range',     handle: 'vitamin-c-range',   type: 'smart',  productCount: 12, brand: 'Mamaearth',     condition: "tag = vitamin-c"            },
-  { id: 'col-6',  name: 'Onion Range',         handle: 'onion-range',       type: 'smart',  productCount: 8,  brand: 'Mamaearth',     condition: "tag = onion"                },
-  { id: 'col-7',  name: 'Derma Actives',       handle: 'derma-actives',     type: 'manual', productCount: 20, brand: 'The Derma Co.'                                           },
-  { id: 'col-8',  name: 'Niacinamide Range',   handle: 'niacinamide-range', type: 'smart',  productCount: 9,  brand: 'The Derma Co.', condition: "tag = niacinamide"          },
-  { id: 'col-9',  name: 'Glow Collection',     handle: 'glow-collection',   type: 'smart',  productCount: 9,  brand: 'Aqualogica',    condition: "tag = glow"                 },
-  { id: 'col-10', name: 'Hydrate Collection',  handle: 'hydrate',           type: 'smart',  productCount: 6,  brand: 'Aqualogica',    condition: "tag = hydrate"              },
-  { id: 'col-11', name: 'Barrier Repair',      handle: 'barrier-repair',    type: 'smart',  productCount: 8,  brand: "Dr. Sheth's",   condition: "tag = barrier"              },
-  { id: 'col-12', name: 'Cica Range',          handle: 'cica-range',        type: 'smart',  productCount: 5,  brand: "Dr. Sheth's",   condition: "tag = cica"                 },
-];
-
-// Mock collections for a specific product
-const MOCK_PRODUCT_COLLECTIONS: CatalogCollection[] = [
-  MOCK_ALL_COLLECTIONS[0],  // Best Sellers
-  MOCK_ALL_COLLECTIONS[1],  // Sunscreen
-  MOCK_ALL_COLLECTIONS[3],  // New Arrivals
-];
+interface CollectionsListResponse {
+  brand: string;
+  collections: CatalogCollection[];
+  generatedAt: string;
+  error?: string;
+}
 
 // ─── List view ────────────────────────────────────────────────────────────────
 
@@ -214,9 +199,34 @@ export default function CatalogScreen({ brand }: { brand: string }) {
 // ─── Collections view ─────────────────────────────────────────────────────────
 
 function CollectionsView({ brand }: { brand: string }) {
-  const collections = MOCK_ALL_COLLECTIONS.filter(
-    c => !brand || c.brand === 'all' || c.brand === brand
-  );
+  const [collections, setCollections] = useState<CatalogCollection[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<CatalogCollection | null>(null);
+
+  const load = useCallback(async () => {
+    if (!brand) return;
+    setLoading(true);
+    try {
+      const r = await wapi<CollectionsListResponse>(`/api/collections?brand=${encodeURIComponent(brand)}`);
+      if (r.error) {
+        setError(r.error);
+        setCollections([]);
+      } else {
+        setError(null);
+        setCollections(r.collections ?? []);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load collections');
+    } finally {
+      setLoading(false);
+    }
+  }, [brand]);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (loading) return <div className="py-10 text-center text-sm text-editorial-muted">Loading collections…</div>;
+  if (error) return <div className="py-10 text-center text-sm text-red-600">{error}</div>;
 
   return (
     <div className="bg-white rounded border border-cream-border overflow-hidden">
@@ -236,8 +246,7 @@ function CollectionsView({ brand }: { brand: string }) {
             className="grid gap-4 px-4 py-3 items-center hover:bg-cream-dark/30 transition-colors"
             style={{ gridTemplateColumns: '1fr 140px 70px 70px 1fr 60px' }}>
             <div className="min-w-0">
-              <p className="text-sm font-medium text-navy">{c.name}</p>
-              {c.brand !== 'all' && <p className="text-2xs text-editorial-muted/60">{c.brand}</p>}
+              <p className="text-sm font-medium text-navy">{c.title}</p>
             </div>
             <code className="text-xs font-mono text-editorial-muted/60 truncate">/{c.handle}</code>
             <span className={`text-xs px-2 py-0.5 rounded-full w-fit ${
@@ -246,8 +255,9 @@ function CollectionsView({ brand }: { brand: string }) {
               {c.type}
             </span>
             <span className="text-xs text-editorial-muted">{c.productCount}</span>
-            <span className="text-xs text-editorial-muted/50 font-mono truncate">{c.condition ?? '—'}</span>
-            <button disabled className="text-xs border border-cream-border text-editorial-muted/30 px-2.5 py-1 rounded cursor-not-allowed w-fit">
+            <span className="text-xs text-editorial-muted/50 font-mono truncate" title={c.condition ?? ''}>{c.condition ?? '—'}</span>
+            <button onClick={() => setEditing(c)}
+              className="text-xs border border-cream-border text-editorial-text px-2.5 py-1 rounded hover:bg-cream-dark transition-colors w-fit">
               Edit
             </button>
           </div>
@@ -256,6 +266,15 @@ function CollectionsView({ brand }: { brand: string }) {
 
       {collections.length === 0 && (
         <div className="px-4 py-10 text-center text-sm text-editorial-muted">No collections for this brand</div>
+      )}
+
+      {editing && (
+        <CollectionEditModal
+          collection={editing}
+          brand={brand}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load(); }}
+        />
       )}
     </div>
   );
@@ -277,7 +296,7 @@ function FillBar({ pct }: { pct: number }) {
 
 // ─── Product detail ───────────────────────────────────────────────────────────
 
-type DetailTab = 'content' | 'metafields' | 'images' | 'variants' | 'collections';
+type DetailTab = 'content' | 'metafields' | 'images' | 'variants' | 'collections' | 'activity';
 
 const DETAIL_TABS: { id: DetailTab; label: string }[] = [
   { id: 'content',     label: 'Content'     },
@@ -285,6 +304,7 @@ const DETAIL_TABS: { id: DetailTab; label: string }[] = [
   { id: 'images',      label: 'Images'      },
   { id: 'variants',    label: 'Variants'    },
   { id: 'collections', label: 'Collections' },
+  { id: 'activity',    label: 'Activity'    },
 ];
 
 function ProductDetail({ product, fillRate, onBack, onRefresh, brand }: {
@@ -347,7 +367,8 @@ function ProductDetail({ product, fillRate, onBack, onRefresh, brand }: {
       {activeTab === 'metafields'  && <MetafieldsTab product={product} onRefresh={onRefresh} />}
       {activeTab === 'images'      && <ImagesTab product={product} onRefresh={onRefresh} />}
       {activeTab === 'variants'    && <VariantsTab product={product} onRefresh={onRefresh} />}
-      {activeTab === 'collections' && <CollectionsTab product={product} />}
+      {activeTab === 'collections' && <CollectionsTab product={product} brand={brand} onRefresh={onRefresh} />}
+      {activeTab === 'activity'    && <ActivityTab product={product} brand={brand} onRefresh={onRefresh} />}
     </div>
   );
 }
@@ -363,8 +384,27 @@ function StatusIcon({ status }: { status: 'ok' | 'empty' | 'warn' | 'ocr' }) {
 
 // ─── Content tab ──────────────────────────────────────────────────────────────
 
+// Minimal shape of /api/approvals/queue item for inline use.
+type PendingSuggestion = {
+  id: string;
+  status: 'pending' | 'applied' | 'rejected';
+  createdAt: string;
+  suggestion: {
+    entityId: string;
+    field: string;
+    proposedValue: unknown;
+    rationale?: string;
+    confidence: number;
+    riskClass?: string;
+  };
+};
+
 function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () => void }) {
   const [regen, setRegen] = useState(false);
+  const [pending, setPending] = useState<PendingSuggestion[]>([]);
+  const [actingId, setActingId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
   const rows = [
     { field: 'Title',           key: 'title',           value: product.title?.value,                                                   reviewed: product.title?.reviewed           },
     { field: 'Description',     key: 'descriptionHtml', value: product.descriptionHtml?.value?.replace(/<[^>]*>/g, ''),               reviewed: product.descriptionHtml?.reviewed },
@@ -372,10 +412,31 @@ function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () =>
     { field: 'SEO Description', key: 'seoDescription',  value: product.seoDescription?.value,                                         reviewed: product.seoDescription?.reviewed  },
   ];
 
+  // Group pending suggestions by field for inline render
+  const pendingByField: Record<string, PendingSuggestion> = {};
+  for (const p of pending) {
+    if (p.status === 'pending') pendingByField[p.suggestion.field] = p;
+  }
+
+  const reloadPending = useCallback(async () => {
+    try {
+      const res = await wapi<{ items?: PendingSuggestion[] } | PendingSuggestion[]>(
+        `/api/approvals/queue?status=pending&entityId=${encodeURIComponent(product.id)}`
+      );
+      const items: PendingSuggestion[] = Array.isArray(res) ? res : (res.items ?? []);
+      setPending(items);
+    } catch (e) {
+      console.warn('reloadPending failed:', e);
+    }
+  }, [product.id]);
+
+  useEffect(() => { reloadPending(); }, [reloadPending]);
+
   async function handleRegen() {
     setRegen(true);
+    setToast(null);
     try {
-      await wapi('/api/run', {
+      const res = await wapi<{ autoApplied?: unknown[]; toQueue?: unknown[] }>('/api/run', {
         method: 'POST',
         body: JSON.stringify({
           scope: { type: 'byProduct', productIds: [product.id] },
@@ -385,8 +446,49 @@ function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () =>
           actor: 'ui',
         }),
       });
+      const auto = (res?.autoApplied?.length) ?? 0;
+      const queued = (res?.toQueue?.length) ?? 0;
+      setToast(`Regen complete: ${auto} auto-applied, ${queued} queued for review.`);
       onRefresh();
+      await reloadPending();
+    } catch (e) {
+      setToast(`Regen failed: ${(e as Error).message}`);
     } finally { setRegen(false); }
+  }
+
+  async function handleApprove(queueId: string) {
+    setActingId(queueId);
+    try {
+      await wapi('/api/approvals/apply-by-id', {
+        method: 'POST',
+        body: JSON.stringify({ queueId, actor: 'ui' }),
+      });
+      setToast('Suggestion applied.');
+      onRefresh();
+      await reloadPending();
+    } catch (e) {
+      setToast(`Approve failed: ${(e as Error).message}`);
+    } finally { setActingId(null); }
+  }
+
+  async function handleReject(queueId: string) {
+    setActingId(queueId);
+    try {
+      await wapi('/api/approvals/reject-by-id', {
+        method: 'POST',
+        body: JSON.stringify({ queueId, actor: 'ui' }),
+      });
+      setToast('Suggestion rejected.');
+      await reloadPending();
+    } catch (e) {
+      setToast(`Reject failed: ${(e as Error).message}`);
+    } finally { setActingId(null); }
+  }
+
+  function renderPendingValue(v: unknown): string {
+    if (v == null) return '';
+    if (typeof v === 'string') return v.replace(/<[^>]*>/g, '');
+    try { return JSON.stringify(v); } catch { return String(v); }
   }
 
   return (
@@ -397,16 +499,57 @@ function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () =>
             <span key={h} className="text-2xs font-semibold text-editorial-muted uppercase tracking-wider">{h}</span>
           ))}
         </div>
-        {rows.map((r, i) => (
-          <div key={r.key} className={`grid grid-cols-[160px_1fr_60px] gap-3 px-4 py-3 items-center hover:bg-cream-dark/30 transition-colors ${i < rows.length - 1 ? 'border-b border-cream-border/60' : ''}`}>
-            <span className="text-sm text-editorial-muted">{r.field}</span>
-            <span className={`text-sm truncate ${r.value ? 'text-navy' : 'text-editorial-muted/40 italic'}`}>
-              {r.value || 'Not set'}
-            </span>
-            <StatusIcon status={r.value ? (r.reviewed ? 'ok' : 'warn') : 'empty'} />
-          </div>
-        ))}
+        {rows.map((r, i) => {
+          const p = pendingByField[r.key];
+          return (
+            <div key={r.key} className={i < rows.length - 1 ? 'border-b border-cream-border/60' : ''}>
+              <div className="grid grid-cols-[160px_1fr_60px] gap-3 px-4 py-3 items-center hover:bg-cream-dark/30 transition-colors">
+                <span className="text-sm text-editorial-muted">{r.field}</span>
+                <span className={`text-sm truncate ${r.value ? 'text-navy' : 'text-editorial-muted/40 italic'}`}>
+                  {r.value || 'Not set'}
+                </span>
+                <StatusIcon status={p ? 'warn' : (r.value ? (r.reviewed ? 'ok' : 'warn') : 'empty')} />
+              </div>
+              {p && (
+                <div className="mx-4 mb-3 rounded border border-yellow-300 bg-yellow-50 px-3 py-2.5">
+                  <div className="flex items-start gap-2 text-xs text-yellow-900 mb-1.5">
+                    <AlertTriangle size={13} className="mt-0.5 flex-shrink-0" />
+                    <div className="flex-1">
+                      <div className="font-medium mb-0.5">Pending suggestion · confidence {Math.round(p.suggestion.confidence)}{p.suggestion.riskClass ? ` · risk ${p.suggestion.riskClass}` : ''}</div>
+                      <div className="text-yellow-800 text-sm break-words">
+                        {renderPendingValue(p.suggestion.proposedValue) || '(empty proposal)'}
+                      </div>
+                      {p.suggestion.rationale && (
+                        <div className="text-yellow-700 text-2xs mt-1 italic">{p.suggestion.rationale}</div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex gap-2 mt-2">
+                    <button
+                      onClick={() => handleApprove(p.id)}
+                      disabled={actingId === p.id}
+                      className="text-xs bg-green-600 text-white px-3 py-1.5 rounded hover:bg-green-700 disabled:opacity-60">
+                      {actingId === p.id ? 'Applying…' : 'Approve & Apply'}
+                    </button>
+                    <button
+                      onClick={() => handleReject(p.id)}
+                      disabled={actingId === p.id}
+                      className="text-xs border border-cream-border px-3 py-1.5 rounded hover:bg-cream-dark disabled:opacity-60">
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
+      {toast && (
+        <div className="mt-3 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-sm text-editorial-text flex items-center justify-between">
+          <span>{toast}</span>
+          <button onClick={() => setToast(null)} className="text-editorial-muted hover:text-navy text-xs">×</button>
+        </div>
+      )}
       <div className="flex gap-2 mt-4">
         <button onClick={handleRegen} disabled={regen}
           className="flex items-center gap-1.5 text-sm border border-cream-border text-editorial-text px-4 py-2 rounded hover:bg-cream-dark transition-colors disabled:opacity-60">
@@ -617,29 +760,148 @@ function VariantsTab({ product, onRefresh }: { product: Product; onRefresh: () =
           {fixing && <Loader2 size={13} className="animate-spin" />}
           {fixing ? 'Running…' : 'Fix Titles'}
         </button>
-        <button className="text-sm border border-cream-border text-editorial-muted/50 px-4 py-2 rounded cursor-not-allowed" disabled>
-          Sync Inventory
-        </button>
+        <SyncInventoryButton brand={brand} onDone={onRefresh} />
       </div>
+    </div>
+  );
+}
+
+function SyncInventoryButton({ brand, onDone }: { brand: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  async function run() {
+    if (!brand) return;
+    setBusy(true); setMsg(null);
+    try {
+      const r = await wapi<{ synced?: number; message?: string }>(
+        `/api/shopify/sync?brand=${encodeURIComponent(brand)}`,
+        { method: 'POST' }
+      );
+      setMsg(r.message ?? `Refreshed ${r.synced ?? '?'} from Shopify`);
+      onDone();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Refresh failed');
+    } finally {
+      setBusy(false);
+      setTimeout(() => setMsg(null), 4000);
+    }
+  }
+  return (
+    <div className="flex items-center gap-2">
+      <button onClick={run} disabled={busy || !brand}
+        className="flex items-center gap-1.5 text-sm border border-cream-border text-editorial-text px-4 py-2 rounded hover:bg-cream-dark transition-colors disabled:opacity-60">
+        {busy ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+        {busy ? 'Refreshing…' : 'Refresh from Shopify'}
+      </button>
+      {msg && <span className="text-2xs text-editorial-muted/70">{msg}</span>}
     </div>
   );
 }
 
 // ─── Collections tab (product detail) ─────────────────────────────────────────
 
-function CollectionsTab({ product }: { product: Product }) {
-  // In real usage this would be fetched from /api/products/:id/collections
-  const collections = MOCK_PRODUCT_COLLECTIONS;
-  void product;
+function CollectionsTab({ product, brand, onRefresh }: { product: Product; brand: string; onRefresh: () => void }) {
+  const [allCollections, setAllCollections] = useState<CatalogCollection[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [acting, setActing] = useState<string | null>(null);
+
+  const loadCollections = useCallback(async () => {
+    if (!brand) return;
+    setLoading(true);
+    try {
+      const r = await wapi<CollectionsListResponse>(`/api/collections?brand=${encodeURIComponent(brand)}`);
+      if (r.error) {
+        setError(r.error);
+        setAllCollections([]);
+      } else {
+        setError(null);
+        setAllCollections(r.collections ?? []);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load collections');
+    } finally {
+      setLoading(false);
+    }
+  }, [brand]);
+
+  useEffect(() => { loadCollections(); }, [loadCollections]);
+
+  // Product's current collection memberships (handles array on the product).
+  const memberHandles = new Set(product.collections ?? []);
+  const memberCollections = allCollections.filter(c => memberHandles.has(c.handle));
+  const availableCollections = allCollections.filter(c => !memberHandles.has(c.handle));
+
+  async function handleAdd(c: CatalogCollection) {
+    setActing(c.id);
+    try {
+      await wapi('/api/shopify/collection/add-products', {
+        method: 'POST',
+        body: JSON.stringify({ brand, id: c.id, productIds: [product.id] }),
+      });
+      setPickerOpen(false);
+      onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Add failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  async function handleRemove(c: CatalogCollection) {
+    if (!confirm(`Remove this product from "${c.title}"?`)) return;
+    setActing(c.id);
+    try {
+      await wapi('/api/shopify/collection/remove-products', {
+        method: 'POST',
+        body: JSON.stringify({ brand, id: c.id, productIds: [product.id] }),
+      });
+      onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Remove failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  if (loading) return <div className="py-8 text-center text-sm text-editorial-muted">Loading collections…</div>;
 
   return (
     <div>
       <div className="flex items-center justify-between mb-3">
-        <p className="text-sm text-editorial-muted">Collections this product belongs to</p>
-        <button disabled className="text-xs border border-cream-border text-editorial-muted/40 px-3 py-1.5 rounded cursor-not-allowed">
-          + Add to Collection
+        <p className="text-sm text-editorial-muted">
+          Collections this product belongs to
+          {error && <span className="text-red-500 ml-2 text-xs">· {error}</span>}
+        </p>
+        <button onClick={() => setPickerOpen(p => !p)}
+          className="text-xs border border-cream-border text-editorial-text px-3 py-1.5 rounded hover:bg-cream-dark transition-colors flex items-center gap-1.5">
+          <Plus size={11} />
+          {pickerOpen ? 'Cancel' : 'Add to Collection'}
         </button>
       </div>
+
+      {pickerOpen && (
+        <div className="bg-cream rounded border border-cream-border p-3 mb-3 max-h-64 overflow-auto">
+          {availableCollections.length === 0 ? (
+            <p className="text-xs text-editorial-muted/60 italic">Already in every collection.</p>
+          ) : (
+            <div className="space-y-1">
+              {availableCollections.map(c => (
+                <button key={c.id} onClick={() => handleAdd(c)} disabled={acting === c.id}
+                  className="w-full text-left flex items-center gap-3 px-3 py-2 rounded hover:bg-white border border-transparent hover:border-cream-border transition-colors disabled:opacity-60">
+                  <span className="text-sm font-medium text-navy flex-1 truncate">{c.title}</span>
+                  <span className={`text-2xs px-1.5 py-0.5 rounded ${
+                    c.type === 'smart' ? 'bg-rust/8 text-rust' : 'bg-cream-dark text-editorial-muted border border-cream-border'
+                  }`}>{c.type}</span>
+                  <span className="text-2xs text-editorial-muted/60">{c.productCount} products</span>
+                  {acting === c.id ? <Loader2 size={11} className="animate-spin text-rust" /> : <Plus size={11} className="text-rust" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="bg-white rounded border border-cream-border overflow-hidden">
         <div className="grid gap-4 px-4 py-2.5 bg-cream-dark border-b border-cream-border text-2xs font-semibold text-editorial-muted uppercase tracking-wider"
@@ -651,11 +913,13 @@ function CollectionsTab({ product }: { product: Product }) {
           <span />
         </div>
 
-        {collections.map(c => (
+        {memberCollections.map(c => (
           <div key={c.id}
-            className="grid gap-4 px-4 py-3 items-center border-b border-cream-border/60 last:border-0 hover:bg-cream-dark/30 transition-colors"
+            className={`grid gap-4 px-4 py-3 items-center border-b border-cream-border/60 last:border-0 hover:bg-cream-dark/30 transition-colors ${
+              acting === c.id ? 'opacity-50' : ''
+            }`}
             style={{ gridTemplateColumns: '1fr 140px 70px 70px 60px' }}>
-            <p className="text-sm font-medium text-navy">{c.name}</p>
+            <p className="text-sm font-medium text-navy">{c.title}</p>
             <code className="text-xs font-mono text-editorial-muted/60">/{c.handle}</code>
             <span className={`text-xs px-2 py-0.5 rounded-full w-fit ${
               c.type === 'smart' ? 'bg-rust/8 text-rust' : 'bg-cream-dark text-editorial-muted border border-cream-border'
@@ -663,14 +927,293 @@ function CollectionsTab({ product }: { product: Product }) {
               {c.type}
             </span>
             <span className="text-xs text-editorial-muted">{c.productCount}</span>
-            <button disabled className="text-2xs text-red-400/40 cursor-not-allowed">Remove</button>
+            <button onClick={() => handleRemove(c)} disabled={acting === c.id}
+              className="text-2xs text-red-500 hover:text-red-700 hover:underline disabled:opacity-50">
+              {acting === c.id ? '…' : 'Remove'}
+            </button>
           </div>
         ))}
 
-        {collections.length === 0 && (
+        {memberCollections.length === 0 && (
           <div className="px-4 py-10 text-center text-sm text-editorial-muted">Not in any collections</div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ─── Collection edit modal ────────────────────────────────────────────────────
+
+function CollectionEditModal({
+  collection, brand, onClose, onSaved,
+}: {
+  collection: CatalogCollection;
+  brand: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [title, setTitle] = useState(collection.title);
+  const [descriptionHtml, setDescriptionHtml] = useState(collection.descriptionHtml ?? '');
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true); setErr(null);
+    try {
+      await wapi('/api/shopify/collection/update', {
+        method: 'POST',
+        body: JSON.stringify({
+          brand,
+          input: { id: collection.id, title, descriptionHtml },
+        }),
+      });
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Update failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-white rounded border border-cream-border shadow-xl max-w-lg w-full p-5"
+        onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="editorial-heading text-base">Edit collection</h3>
+          <button onClick={onClose} className="text-editorial-muted hover:text-navy"><XCircle size={16} /></button>
+        </div>
+
+        <p className="text-2xs text-editorial-muted/60 mb-3">
+          /{collection.handle} · <span className="font-mono">{collection.id.split('/').pop()}</span>
+          {collection.type === 'smart' && (
+            <span className="ml-2 text-amber-600">Smart collection — rule edits not supported here</span>
+          )}
+        </p>
+
+        <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Title</label>
+        <input value={title} onChange={e => setTitle(e.target.value)}
+          className="w-full text-sm border border-cream-border rounded px-3 py-2 mb-3 outline-none focus:border-navy bg-white" />
+
+        <label className="block text-2xs font-semibold text-editorial-muted uppercase tracking-wider mb-1">Description (HTML)</label>
+        <textarea value={descriptionHtml} onChange={e => setDescriptionHtml(e.target.value)} rows={5}
+          className="w-full text-xs font-mono border border-cream-border rounded px-3 py-2 mb-3 outline-none focus:border-navy bg-white resize-none" />
+
+        {err && <p className="text-xs text-red-600 mb-3">{err}</p>}
+
+        <div className="flex gap-2 justify-end">
+          <button onClick={onClose}
+            className="text-xs border border-cream-border text-editorial-text px-4 py-2 rounded hover:bg-cream-dark transition-colors">
+            Cancel
+          </button>
+          <button onClick={save} disabled={saving || !title.trim()}
+            className="flex items-center gap-1.5 text-xs bg-rust text-white px-4 py-2 rounded hover:bg-rust-dark transition-colors disabled:opacity-50 font-semibold">
+            {saving && <Loader2 size={11} className="animate-spin" />}
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Activity tab — per-product timeline + revert ────────────────────────────
+
+interface AuditEntry {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  field?: string;
+  status: string;
+  message: string;
+  timestamp: string;
+  actor: string;
+  shopifyApplied?: boolean;
+  suggestion?: { proposedValue?: unknown; currentValue?: unknown };
+}
+
+interface RollbackSnapshot {
+  id: string;
+  createdAt: string;
+  actor: string;
+  entityType: string;
+  entityId: string;
+  field?: string;
+  previousValue: unknown;
+  queueId?: string;
+  auditEntryId?: string;
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  workflow_run:        'Workflow run',
+  approval_applied:    'Approved',
+  approval_rejected:   'Rejected',
+  suggestion_replaced: 'Suggestion replaced',
+  shopify_sync:        'Shopify sync',
+  manual_update:       'Manual update',
+  webhook_received:    'Webhook',
+  app_uninstalled:     'App uninstalled',
+};
+
+const ACTION_COLOR: Record<string, string> = {
+  approval_applied:    'bg-emerald-50 text-emerald-700 border-emerald-200',
+  approval_rejected:   'bg-red-50 text-red-600 border-red-200',
+  suggestion_replaced: 'bg-amber-50 text-amber-700 border-amber-200',
+  shopify_sync:        'bg-blue-50 text-blue-700 border-blue-200',
+  webhook_received:    'bg-violet-50 text-violet-700 border-violet-200',
+  workflow_run:        'bg-cream-dark text-editorial-muted border-cream-border',
+  manual_update:       'bg-cream-dark text-editorial-muted border-cream-border',
+  app_uninstalled:     'bg-red-50 text-red-600 border-red-200',
+};
+
+function fmtPreview(v: unknown): string {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'string') return v.length > 80 ? v.slice(0, 80) + '…' : v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  try { const s = JSON.stringify(v); return s.length > 80 ? s.slice(0, 80) + '…' : s; } catch { return '—'; }
+}
+
+function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: string; onRefresh: () => void }) {
+  const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [rollbacks, setRollbacks] = useState<RollbackSnapshot[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [acting, setActing] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      // Pull product-level audit + image-level audit (so image alt approvals
+      // show up in the product's timeline too).
+      const imageIds = product.images.map(i => i.id);
+      const auditResponses = await Promise.all([
+        wapi<{ entries: AuditEntry[] }>(`/api/audit-log?entityId=${encodeURIComponent(product.id)}&limit=200`),
+        ...imageIds.map(id =>
+          wapi<{ entries: AuditEntry[] }>(`/api/audit-log?entityId=${encodeURIComponent(id)}&limit=50`).catch(() => ({ entries: [] }))
+        ),
+      ]);
+      const allEntries = auditResponses.flatMap(r => r.entries ?? [])
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+      const rb = await wapi<RollbackSnapshot[]>(`/api/rollbacks?entityId=${encodeURIComponent(product.id)}`);
+      setEntries(allEntries);
+      setRollbacks(Array.isArray(rb) ? rb : []);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load activity');
+    } finally {
+      setLoading(false);
+    }
+  }, [product.id, product.images]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Index rollback snapshots by auditEntryId for quick lookup
+  const rollbackByAuditId = new Map(rollbacks.filter(r => r.auditEntryId).map(r => [r.auditEntryId!, r]));
+
+  async function revert(rb: RollbackSnapshot) {
+    if (!confirm(`Revert "${rb.field ?? 'change'}" back to the previous value?\n\n${fmtPreview(rb.previousValue)}`)) return;
+    setActing(rb.id);
+    try {
+      await wapi('/api/approvals/rollback', {
+        method: 'POST',
+        body: JSON.stringify({ rollbackId: rb.id, brand, actor: 'ui' }),
+      });
+      await load();
+      onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Revert failed');
+    } finally {
+      setActing(null);
+    }
+  }
+
+  if (loading) return <div className="py-8 text-center text-sm text-editorial-muted">Loading activity…</div>;
+
+  return (
+    <div>
+      <div className="flex items-baseline justify-between mb-3">
+        <p className="text-sm text-editorial-muted">
+          {entries.length} event{entries.length !== 1 ? 's' : ''} on this product. Reverts are available for changes that were applied to Shopify and have a stored rollback snapshot.
+        </p>
+        <button onClick={load}
+          className="text-xs flex items-center gap-1.5 text-editorial-muted hover:text-navy">
+          <RefreshCw size={11} /> Refresh
+        </button>
+      </div>
+
+      {error && (
+        <div className="mb-3 px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-center gap-2">
+          <AlertCircle size={12} /> {error}
+          <button onClick={() => setError(null)} className="ml-auto"><XCircle size={12} /></button>
+        </div>
+      )}
+
+      {entries.length === 0 ? (
+        <div className="bg-white rounded border border-cream-border px-6 py-12 text-center">
+          <p className="text-sm text-editorial-muted">No activity recorded yet for this product.</p>
+        </div>
+      ) : (
+        <div className="bg-white rounded border border-cream-border overflow-hidden">
+          <div className="divide-y divide-cream-border/60">
+            {entries.map(e => {
+              const rb = rollbackByAuditId.get(e.id);
+              const isImage = e.entityType === 'image';
+              return (
+                <div key={e.id} className={`px-4 py-3 hover:bg-cream-dark/20 transition-colors ${acting === rb?.id ? 'opacity-50' : ''}`}>
+                  <div className="flex items-start gap-3">
+                    {/* Time gutter */}
+                    <div className="text-2xs text-editorial-muted/50 w-24 shrink-0 pt-0.5 font-mono">
+                      {new Date(e.timestamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </div>
+
+                    {/* Body */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap mb-1">
+                        <span className={`text-2xs px-1.5 py-0.5 rounded border font-medium ${ACTION_COLOR[e.action] ?? 'bg-cream-dark text-editorial-muted border-cream-border'}`}>
+                          {ACTION_LABEL[e.action] ?? e.action}
+                        </span>
+                        {e.field && (
+                          <code className="text-2xs font-mono text-navy bg-cream-dark border border-cream-border px-1.5 py-0.5 rounded">
+                            {e.field}
+                          </code>
+                        )}
+                        {isImage && (
+                          <span className="text-2xs text-editorial-muted/50 italic">(image)</span>
+                        )}
+                        {e.shopifyApplied && (
+                          <span className="text-2xs text-emerald-600 flex items-center gap-0.5">
+                            <CheckCircle2 size={9} /> Shopify
+                          </span>
+                        )}
+                        <span className="text-2xs text-editorial-muted/50 ml-auto">{e.actor}</span>
+                      </div>
+                      <p className="text-xs text-editorial-text/85 leading-relaxed">{e.message}</p>
+                      {e.suggestion?.proposedValue !== undefined && (
+                        <p className="text-2xs text-editorial-muted/60 italic mt-0.5 truncate">
+                          → {fmtPreview(e.suggestion.proposedValue)}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Revert action */}
+                    {rb && (
+                      <button onClick={() => revert(rb)} disabled={acting === rb.id}
+                        className="flex items-center gap-1 text-xs text-editorial-muted hover:text-rust border border-cream-border hover:border-rust/40 px-2 py-1 rounded transition-colors disabled:opacity-50 shrink-0">
+                        {acting === rb.id
+                          ? <Loader2 size={11} className="animate-spin" />
+                          : <ArrowLeft size={11} />}
+                        Revert
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

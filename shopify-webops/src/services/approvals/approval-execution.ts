@@ -2,8 +2,11 @@ import { metafieldRegistry } from "../../config/metafields.ts";
 import { createAuditEntry } from "../audit/audit.ts";
 import { createRollbackSnapshot } from "../audit/history.ts";
 import { createManagedValue } from "../shared/provenance.ts";
+import { listMetafieldDefinitions } from "../metafields/metafield-definitions.ts";
 import {
+  bulkUpdateShopifyVariants,
   deleteShopifyMetafield,
+  syncSingleProductFromShopify,
   updateShopifyFileAlt,
   updateShopifyProduct,
   setShopifyMetafield
@@ -42,7 +45,18 @@ function getPreviousValue(state: ReturnType<typeof loadState>, suggestion: Sugge
     const image = product?.images.find((item) => item.id === suggestion.entityId);
     if (!image) return undefined;
     if (suggestion.field === "altText") return image.altText?.value ?? null;
-    if (suggestion.field === "description") return image.description?.value ?? null;
+  }
+
+  if (suggestion.entityType === "variant") {
+    const m = suggestion.field.match(/^variant:(.+):(title|weight|barcode)$/);
+    if (m) {
+      const variantId = m[1];
+      const attr = m[2];
+      const product = state.products.find((p) => p.id === suggestion.entityId);
+      const variant = product?.variants.find((v) => v.id === variantId);
+      if (variant && attr === "title") return variant.title;
+    }
+    return undefined;
   }
 
   return undefined;
@@ -61,6 +75,46 @@ function getMetafieldType(key: string) {
   return metafieldRegistry.find(
     (definition) => definition.namespace === namespace && definition.key === metafieldKey
   )?.type;
+}
+
+/**
+ * Live-definitions cache keyed by brand. Shopify's metafieldDefinitions
+ * query is the source of truth for ANY definition that exists server-side —
+ * including the shopify.* auto-provisioned ones we can't (and shouldn't)
+ * mirror in our local registry. Cached 5 min to avoid hammering the API.
+ */
+const _liveDefsCache = new Map<string, { at: number; defs: Map<string, string> }>();
+const LIVE_DEFS_TTL_MS = 5 * 60 * 1000;
+
+async function getLiveMetafieldType(brand: string, fullKey: string): Promise<string | undefined> {
+  if (!brand) return undefined;
+  const cached = _liveDefsCache.get(brand);
+  const now = Date.now();
+  let defs: Map<string, string>;
+  if (cached && now - cached.at < LIVE_DEFS_TTL_MS) {
+    defs = cached.defs;
+  } else {
+    try {
+      const fetched = await listMetafieldDefinitions(brand, "PRODUCT");
+      defs = new Map(fetched.map((d) => [`${d.namespace}.${d.key}`, d.type?.name]));
+      _liveDefsCache.set(brand, { at: now, defs });
+    } catch {
+      return undefined;
+    }
+  }
+  return defs.get(fullKey);
+}
+
+/**
+ * Resolve a metafield's type by checking the static registry first, then
+ * falling back to the live Shopify metafieldDefinitions API. Required for
+ * shopify.* auto-provisioned keys (category metafields) and any custom.*
+ * definition that isn't mirrored in the static registry.
+ */
+async function resolveMetafieldType(brand: string, key: string): Promise<string | undefined> {
+  const fromRegistry = getMetafieldType(key);
+  if (fromRegistry) return fromRegistry;
+  return getLiveMetafieldType(brand, key);
 }
 
 function applyLocalProductChange(product: Product, suggestion: SuggestedChange): Product {
@@ -164,13 +218,13 @@ async function pushSuggestionToShopify(
 
   if (suggestion.entityType === "product" && suggestion.field.includes(".")) {
     const [namespace, key] = suggestion.field.split(".");
-    const type = getMetafieldType(suggestion.field);
+    const type = await resolveMetafieldType(brand, suggestion.field);
 
     if (!type) {
       return {
         applied: true,
         shopifyApplied: false,
-        message: "Applied locally. Shopify metafield push skipped because type is unknown."
+        message: `Applied locally. Shopify metafield push skipped — no type found in registry or live definitions for ${suggestion.field}. If this key should exist, create the metafield definition on the store first.`
       };
     }
 
@@ -182,7 +236,7 @@ async function pushSuggestionToShopify(
       value: serializeMetafieldValue(suggestion.proposedValue)
     });
 
-    return { applied: true, shopifyApplied: true, message: "Applied metafield change to Shopify." };
+    return { applied: true, shopifyApplied: true, message: `Applied ${suggestion.field} (${type}) to Shopify.` };
   }
 
   if (suggestion.entityType === "product" && suggestion.field === "seoTitle") {
@@ -202,12 +256,60 @@ async function pushSuggestionToShopify(
   }
 
   if (suggestion.entityType === "product" && suggestion.field === "sptCategory") {
+    // Real SPT push: the suggestion's metadata.categoryId carries the GID the
+    // Shopify Taxonomy API returned. Without it, fall back to local-only.
+    const categoryId = suggestion.metadata && typeof suggestion.metadata.categoryId === "string"
+      ? (suggestion.metadata.categoryId as string)
+      : "";
+    if (!categoryId) {
+      return {
+        applied: true,
+        shopifyApplied: false,
+        message:
+          "Applied locally. Shopify category push skipped — suggestion did not carry a Taxonomy GID (Taxonomy API may have been unreachable at draft time)."
+      };
+    }
+    await updateShopifyProduct(brand, {
+      id: suggestion.entityId,
+      categoryId
+    });
+    // Shopify provisions category-specific shopify.* metafields server-side.
+    // Re-sync this one product so they become visible in local state; the
+    // fill-existing custom metafields audit (workflow §5) will then queue
+    // value suggestions for each empty one on the next run.
+    let resyncNote = "";
+    try {
+      await syncSingleProductFromShopify(brand, suggestion.entityId);
+      resyncNote = " Product re-synced; category metafields are now in local state.";
+    } catch (err) {
+      resyncNote = ` Product re-sync failed: ${String(err)}. Run a manual product sync.`;
+    }
     return {
       applied: true,
-      shopifyApplied: false,
-      message:
-        "Applied locally. Shopify category push skipped because the suggestion does not yet include a category ID."
+      shopifyApplied: true,
+      message: `Applied SPT category ${categoryId} to Shopify.${resyncNote}`
     };
+  }
+
+  if (suggestion.entityType === "variant") {
+    const m = suggestion.field.match(/^variant:(.+):title$/);
+    if (m) {
+      const variantId = m[1];
+      const productId = suggestion.entityId;
+      const result: any = await bulkUpdateShopifyVariants(brand, {
+        productId,
+        variants: [{ id: variantId, title: String(suggestion.proposedValue) }]
+      });
+      const errs = result?.productVariantsBulkUpdate?.userErrors ?? [];
+      if (errs.length) {
+        return {
+          applied: true,
+          shopifyApplied: false,
+          message: `Applied locally. Shopify variant push errors: ${errs.map((e: any) => e.message).join("; ")}`
+        };
+      }
+      return { applied: true, shopifyApplied: true, message: "Applied variant title to Shopify." };
+    }
   }
 
   return {
@@ -224,14 +326,40 @@ export async function applyApprovedSuggestion(
   const state = loadState();
   let changed = false;
 
+  const variantFieldMatch = suggestion.entityType === "variant"
+    ? suggestion.field.match(/^variant:(.+):(title|weight|barcode)$/)
+    : null;
+  const variantIdFromField = variantFieldMatch ? variantFieldMatch[1] : null;
+  const variantAttrFromField = variantFieldMatch ? variantFieldMatch[2] : null;
+
   const nextProducts = state.products.map((product) => {
-    if (product.id !== suggestion.entityId && !product.images.some((image) => image.id === suggestion.entityId)) {
+    if (
+      product.id !== suggestion.entityId
+      && !product.images.some((image) => image.id === suggestion.entityId)
+    ) {
       return product;
     }
 
     if (suggestion.entityType === "product" && product.id === suggestion.entityId) {
       changed = true;
       return applyLocalProductChange(product, suggestion);
+    }
+
+    if (
+      suggestion.entityType === "variant"
+      && product.id === suggestion.entityId
+      && variantIdFromField
+      && variantAttrFromField === "title"
+    ) {
+      changed = true;
+      return {
+        ...product,
+        variants: product.variants.map((v) =>
+          v.id === variantIdFromField
+            ? { ...v, title: String(suggestion.proposedValue) }
+            : v
+        )
+      };
     }
 
     if (suggestion.entityType === "image") {
@@ -660,17 +788,31 @@ export async function applyQueuedSuggestionById(
   const state = loadState();
   const queued = state.approvalQueue.find((item) => item.id === queueId);
   if (!queued) {
+    console.error(`[approve] queueId=${queueId} NOT FOUND in approvalQueue`);
     throw new Error(`Queued suggestion ${queueId} not found.`);
   }
   if (queued.status !== "pending") {
+    console.error(`[approve] queueId=${queueId} status=${queued.status} (already processed)`);
     throw new Error(`Queued suggestion ${queueId} is already ${queued.status}.`);
   }
 
-  return applyApprovedSuggestion(queued.suggestion, {
-    brand: options.brand,
-    actor: options.actor,
-    queueId
-  });
+  console.log(
+    `[approve] queueId=${queueId} brand=${options.brand} actor=${options.actor ?? "api"} ` +
+    `entityId=${queued.suggestion.entityId} field=${queued.suggestion.field} ` +
+    `confidence=${queued.suggestion.confidence} risk=${queued.suggestion.riskClass}`
+  );
+  try {
+    const result = await applyApprovedSuggestion(queued.suggestion, {
+      brand: options.brand,
+      actor: options.actor,
+      queueId
+    });
+    console.log(`[approve] queueId=${queueId} APPLIED — result keys=${Object.keys(result || {}).join(",")}`);
+    return result;
+  } catch (err) {
+    console.error(`[approve] queueId=${queueId} FAILED in applyApprovedSuggestion:`, err);
+    throw err;
+  }
 }
 
 export async function editQueuedSuggestionById(
