@@ -1,4 +1,4 @@
-import type { RollbackSnapshot, WorkflowResult, WorkflowRunRecord } from "../types.ts";
+import type { RollbackSnapshot, WorkflowResult, WorkflowRunRecord } from "../../types.ts";
 
 function randomId(prefix: string) {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;

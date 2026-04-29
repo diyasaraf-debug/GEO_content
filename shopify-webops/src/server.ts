@@ -6,7 +6,7 @@ import {
   runWorkflowForProduct,
   updateVariantTitle,
   upsertMetafield
-} from "./services/runtime.ts";
+} from "./services/runtime/runtime.ts";
 import {
   applyApprovedSuggestion,
   applyQueuedSuggestionById,
@@ -17,9 +17,9 @@ import {
   rejectQueuedSuggestionById,
   rejectSuggestedChange,
   rollbackAppliedChange
-} from "./services/approval-execution.ts";
-import { executeRun } from "./services/run.ts";
-import { validateWebhookHmac } from "./services/shopify-client.ts";
+} from "./services/approvals/approval-execution.ts";
+import { executeRun } from "./services/runtime/run.ts";
+import { validateWebhookHmac } from "./services/shopify/shopify-client.ts";
 import {
   getShopifyStatus,
   setShopifyMetafield,
@@ -27,14 +27,14 @@ import {
   updateShopifyFileAlt,
   updateShopifyInventoryItem,
   updateShopifyProduct
-} from "./services/shopify.ts";
-import { handleWebhook } from "./services/webhooks.ts";
+} from "./services/shopify/shopify.ts";
+import { handleWebhook } from "./services/shopify/webhooks.ts";
 import {
   getBlogRefreshStatus,
   runBlogDateRefresh,
   setBlogRefreshSchedule,
   startBlogRefreshScheduler
-} from "./services/blog-refresh.ts";
+} from "./services/blog-refresh/blog-refresh.ts";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "127.0.0.1";
@@ -128,7 +128,7 @@ const server = createServer(async (request, response) => {
 
     if (request.method === "GET" && url.pathname === "/api/approvals/queue") {
       if (url.searchParams.get("groupBy") === "product") {
-        const { getProductGroupedQueue } = await import("./services/runtime.ts");
+        const { getProductGroupedQueue } = await import("./services/runtime/runtime.ts");
         const statusParam = url.searchParams.get("status");
         const result = json(
           getProductGroupedQueue(
@@ -142,7 +142,7 @@ const server = createServer(async (request, response) => {
         return;
       }
 
-      const { listApprovalQueue } = await import("./services/runtime.ts");
+      const { listApprovalQueue } = await import("./services/runtime/runtime.ts");
       const result = json(
         listApprovalQueue({
           status:
@@ -168,7 +168,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (request.method === "GET" && url.pathname === "/api/rollbacks") {
-      const { listRollbackSnapshots } = await import("./services/runtime.ts");
+      const { listRollbackSnapshots } = await import("./services/runtime/runtime.ts");
       const result = json(
         listRollbackSnapshots({
           entityId: url.searchParams.get("entityId") ?? undefined,
@@ -194,7 +194,7 @@ const server = createServer(async (request, response) => {
         response.end(result.body);
         return;
       }
-      const { loadState } = await import("./services/state.ts");
+      const { loadState } = await import("./services/runtime/state.ts");
       const products = loadState().products.filter((p) => p.brand === brand);
       const result = json(products);
       response.writeHead(result.statusCode, result.headers);
@@ -210,7 +210,7 @@ const server = createServer(async (request, response) => {
         response.end(result.body);
         return;
       }
-      const { getProductFillRates } = await import("./services/runtime.ts");
+      const { getProductFillRates } = await import("./services/runtime/runtime.ts");
       const result = json(getProductFillRates(brand));
       response.writeHead(result.statusCode, result.headers);
       response.end(result.body);
@@ -218,7 +218,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (request.method === "GET" && url.pathname === "/api/audit-log") {
-      const { listAuditLog } = await import("./services/runtime.ts");
+      const { listAuditLog } = await import("./services/runtime/runtime.ts");
       const limitParam = url.searchParams.get("limit");
       const offsetParam = url.searchParams.get("offset");
       const shopifyAppliedParam = url.searchParams.get("shopifyApplied");
@@ -240,7 +240,7 @@ const server = createServer(async (request, response) => {
     }
 
     if (request.method === "GET" && url.pathname === "/api/operations/summary") {
-      const { getOperationsSummary } = await import("./services/runtime.ts");
+      const { getOperationsSummary } = await import("./services/runtime/runtime.ts");
       const result = json(getOperationsSummary());
       response.writeHead(result.statusCode, result.headers);
       response.end(result.body);
@@ -277,7 +277,7 @@ const server = createServer(async (request, response) => {
         return;
       }
 
-      const { queueWorkflowSuggestions } = await import("./services/runtime.ts");
+      const { queueWorkflowSuggestions } = await import("./services/runtime/runtime.ts");
       const result = json(await queueWorkflowSuggestions(trigger as never, productId));
       response.writeHead(result.statusCode, result.headers);
       response.end(result.body);

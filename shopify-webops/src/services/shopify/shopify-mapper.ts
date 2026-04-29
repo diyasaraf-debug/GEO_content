@@ -1,5 +1,5 @@
-import { createManagedValue } from "./provenance.ts";
-import type { Product, ProductImage, Variant } from "../types.ts";
+import { createManagedValue } from "../shared/provenance.ts";
+import type { Product, ProductImage, Variant } from "../../types.ts";
 
 type ShopifyMetafieldNode = {
   namespace: string;

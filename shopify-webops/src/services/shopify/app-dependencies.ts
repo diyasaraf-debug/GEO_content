@@ -1,4 +1,4 @@
-import type { AppDependency, BrandStore } from "../types.ts";
+import type { AppDependency, BrandStore } from "../../types.ts";
 
 export function inspectAppDependencies(store: BrandStore): AppDependency[] {
   const dependencies: AppDependency[] = [];

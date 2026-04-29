@@ -1,4 +1,4 @@
-import type { Product, ValidationIssue } from "../types.ts";
+import type { Product, ValidationIssue } from "../../types.ts";
 
 export function validateProducts(products: Product[]): ValidationIssue[] {
   const issues: ValidationIssue[] = [];

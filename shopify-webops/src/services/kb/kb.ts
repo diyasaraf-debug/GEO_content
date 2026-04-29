@@ -1,4 +1,4 @@
-import type { KnowledgeBaseDraft, Product } from "../types.ts";
+import type { KnowledgeBaseDraft, Product } from "../../types.ts";
 
 // ---------------------------------------------------------------------------
 // Per-product drafts

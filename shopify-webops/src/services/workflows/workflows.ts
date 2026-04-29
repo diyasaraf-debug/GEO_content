@@ -4,10 +4,10 @@ import {
   generateImageDescriptionDraft,
   generateSeoTitleDraft,
   generateSeoDescriptionDraft
-} from "./ai.ts";
-import { createManagedValue } from "./provenance.ts";
-import { suggestCategory, suggestClinicalExtraction, suggestTitleRewrite } from "./risk.ts";
-import type { Product, SuggestedChange, WorkflowResult, WorkflowTrigger } from "../types.ts";
+} from "../ai/ai.ts";
+import { createManagedValue } from "../shared/provenance.ts";
+import { suggestCategory, suggestClinicalExtraction, suggestTitleRewrite } from "../approvals/risk.ts";
+import type { Product, SuggestedChange, WorkflowResult, WorkflowTrigger } from "../../types.ts";
 
 // ---------------------------------------------------------------------------
 // Helpers

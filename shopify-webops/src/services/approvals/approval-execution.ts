@@ -1,16 +1,16 @@
-import { metafieldRegistry } from "../config/metafields.ts";
-import { createAuditEntry } from "./audit.ts";
-import { createRollbackSnapshot } from "./history.ts";
-import { createManagedValue } from "./provenance.ts";
+import { metafieldRegistry } from "../../config/metafields.ts";
+import { createAuditEntry } from "../audit/audit.ts";
+import { createRollbackSnapshot } from "../audit/history.ts";
+import { createManagedValue } from "../shared/provenance.ts";
 import {
   deleteShopifyMetafield,
   updateShopifyFileAlt,
   updateShopifyProduct,
   setShopifyMetafield
-} from "./shopify.ts";
-import { buildRuntimeSnapshot } from "./runtime.ts";
-import { loadState, saveState } from "./state.ts";
-import type { AuditLogEntry, Product, QueuedSuggestion, SuggestedChange } from "../types.ts";
+} from "../shopify/shopify.ts";
+import { buildRuntimeSnapshot } from "../runtime/runtime.ts";
+import { loadState, saveState } from "../runtime/state.ts";
+import type { AuditLogEntry, Product, QueuedSuggestion, SuggestedChange } from "../../types.ts";
 
 type ApprovalExecutionResult = {
   applied: boolean;

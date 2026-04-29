@@ -2,7 +2,7 @@ import type {
   CombinedListingRecommendation,
   Product,
   VariantAuditFinding
-} from "../types.ts";
+} from "../../types.ts";
 
 export function auditVariants(products: Product[]): VariantAuditFinding[] {
   const findings: VariantAuditFinding[] = [];

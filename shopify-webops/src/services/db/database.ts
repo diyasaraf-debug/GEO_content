@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { seedState } from "../data/seed-state.ts";
-import type { PersistedState } from "./state.ts";
+import { seedState } from "../../data/seed-state.ts";
+import type { PersistedState } from "../runtime/state.ts";
 
 const defaultDbPath = resolve(process.cwd(), "storage", "webops.db");
 const dbPath = process.env.SQLITE_PATH

@@ -1,8 +1,8 @@
 import { loadState, saveState } from "./state.ts";
-import { runWorkflow, applySafeChanges } from "./workflows.ts";
-import { toQueuedSuggestion, upsertQueuedSuggestions } from "./approvals.ts";
-import { createWorkflowRunRecord } from "./history.ts";
-import type { Product, RunCategory, RunScope, RunSession, SuggestedChange, WorkflowTrigger } from "../types.ts";
+import { runWorkflow, applySafeChanges } from "../workflows/workflows.ts";
+import { toQueuedSuggestion, upsertQueuedSuggestions } from "../approvals/approvals.ts";
+import { createWorkflowRunRecord } from "../audit/history.ts";
+import type { Product, RunCategory, RunScope, RunSession, SuggestedChange, WorkflowTrigger } from "../../types.ts";
 
 // Maps a suggestion field + entityType to a run category
 const CONTENT_FIELDS = new Set(["title", "descriptionHtml", "seoTitle", "seoDescription"]);

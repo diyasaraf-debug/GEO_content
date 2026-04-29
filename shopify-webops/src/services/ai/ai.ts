@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 
-import type { Product, ProductImage } from "../types.ts";
+import type { Product, ProductImage } from "../../types.ts";
 
 type GeminiWorkerResponse = {
   ok: boolean;

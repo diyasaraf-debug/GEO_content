@@ -5,7 +5,7 @@ import {
   loadStoreCredentials,
   refreshStoreToken,
   storeGraphql
-} from "./store-credentials.ts";
+} from "../shopify/store-credentials.ts";
 
 // ---------------------------------------------------------------------------
 // Types

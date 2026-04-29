@@ -1,7 +1,7 @@
-import { seedState } from "../data/seed-state.ts";
-import { getDatabasePath, readStateFromDb, writeStateToDb } from "./database.ts";
-import type { AuditLogEntry, BrandStore, Product, QueuedSuggestion } from "../types.ts";
-import type { RollbackSnapshot, WorkflowRunRecord } from "../types.ts";
+import { seedState } from "../../data/seed-state.ts";
+import { getDatabasePath, readStateFromDb, writeStateToDb } from "../db/database.ts";
+import type { AuditLogEntry, BrandStore, Product, QueuedSuggestion } from "../../types.ts";
+import type { RollbackSnapshot, WorkflowRunRecord } from "../../types.ts";
 
 export type PersistedState = {
   brandStore: BrandStore;

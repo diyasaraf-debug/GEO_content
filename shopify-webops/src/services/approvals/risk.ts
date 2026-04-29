@@ -1,6 +1,6 @@
-import { classifyReviewRequirement, immutableApprovalRules } from "../config/policies.ts";
-import { generateTitleDraft } from "./ai.ts";
-import type { Product, RiskClass, SuggestedChange } from "../types.ts";
+import { classifyReviewRequirement, immutableApprovalRules } from "../../config/policies.ts";
+import { generateTitleDraft } from "../ai/ai.ts";
+import type { Product, RiskClass, SuggestedChange } from "../../types.ts";
 
 function proposal<T>(
   entityType: SuggestedChange["entityType"],

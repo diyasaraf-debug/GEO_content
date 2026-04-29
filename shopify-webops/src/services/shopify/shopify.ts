@@ -1,8 +1,8 @@
 import { adminGraphqlFor, getShopifyConnectionStatus } from "./shopify-client.ts";
 import { mapShopifyProductToDomain } from "./shopify-mapper.ts";
-import { buildRuntimeSnapshot } from "./runtime.ts";
-import { loadState } from "./state.ts";
-import { replaceProductsForBrand } from "./database.ts";
+import { buildRuntimeSnapshot } from "../runtime/runtime.ts";
+import { loadState } from "../runtime/state.ts";
+import { replaceProductsForBrand } from "../db/database.ts";
 
 const PRODUCT_SYNC_QUERY = `#graphql
 query SyncProducts($first: Int!, $after: String) {

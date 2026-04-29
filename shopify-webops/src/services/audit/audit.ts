@@ -1,4 +1,4 @@
-import type { AuditAction, AuditLogEntry, SuggestedChange } from "../types.ts";
+import type { AuditAction, AuditLogEntry, SuggestedChange } from "../../types.ts";
 
 function randomId() {
   return Math.random().toString(36).slice(2, 10);

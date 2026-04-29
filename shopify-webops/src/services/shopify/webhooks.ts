@@ -1,4 +1,4 @@
-import { runWorkflowForProduct } from "./runtime.ts";
+import { runWorkflowForProduct } from "../runtime/runtime.ts";
 import { getStoreByDomain } from "./store-credentials.ts";
 
 type WebhookTopic =

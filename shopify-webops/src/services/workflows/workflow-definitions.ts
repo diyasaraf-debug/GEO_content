@@ -1,4 +1,4 @@
-import type { WorkflowDefinition } from "../types.ts";
+import type { WorkflowDefinition } from "../../types.ts";
 
 export const workflowDefinitions: WorkflowDefinition[] = [
   {

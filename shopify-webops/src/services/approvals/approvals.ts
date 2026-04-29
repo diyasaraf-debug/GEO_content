@@ -1,4 +1,4 @@
-import type { ApprovalQueueFilters, QueuedSuggestion, SuggestedChange } from "../types.ts";
+import type { ApprovalQueueFilters, QueuedSuggestion, SuggestedChange } from "../../types.ts";
 
 export type ApprovalQueues = {
   autoApply: QueuedSuggestion[];

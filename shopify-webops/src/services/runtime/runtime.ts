@@ -1,18 +1,18 @@
-import { inspectAppDependencies } from "./app-dependencies.ts";
+import { inspectAppDependencies } from "../shopify/app-dependencies.ts";
 import {
   filterQueuedSuggestions,
   groupApprovals,
   toQueuedSuggestion,
   upsertQueuedSuggestions
-} from "./approvals.ts";
-import { summarizeBenchmarks } from "./benchmark.ts";
-import { buildBreadcrumbs } from "./breadcrumbs.ts";
-import { buildCatalogHealth } from "./catalog-health.ts";
-import { buildCatalogMappingSummary } from "./catalog-mapping.ts";
-import { auditVariants, recommendCatalogStructure } from "./catalog-ops.ts";
-import { buildKnowledgeBaseDrafts } from "./kb.ts";
-import { buildOrganizationSchema, buildProductSchema } from "./schema.ts";
-import { createWorkflowRunRecord } from "./history.ts";
+} from "../approvals/approvals.ts";
+import { summarizeBenchmarks } from "../shared/benchmark.ts";
+import { buildBreadcrumbs } from "../catalog/breadcrumbs.ts";
+import { buildCatalogHealth } from "../catalog/catalog-health.ts";
+import { buildCatalogMappingSummary } from "../catalog/catalog-mapping.ts";
+import { auditVariants, recommendCatalogStructure } from "../catalog/catalog-ops.ts";
+import { buildKnowledgeBaseDrafts } from "../kb/kb.ts";
+import { buildOrganizationSchema, buildProductSchema } from "../catalog/schema.ts";
+import { createWorkflowRunRecord } from "../audit/history.ts";
 import {
   getStateStorageInfo,
   loadState,
@@ -20,20 +20,20 @@ import {
   saveState,
   type PersistedState
 } from "./state.ts";
-import { validateProducts } from "./validation.ts";
-import { workflowDefinitions } from "./workflow-definitions.ts";
-import { applySafeChanges, runWorkflow } from "./workflows.ts";
-import { benchmarkRecords } from "../data/benchmark.ts";
-import { metafieldRegistry } from "../config/metafields.ts";
-import { dashboardModules } from "../platform/modules.ts";
-import { createManagedValue } from "./provenance.ts";
+import { validateProducts } from "../shared/validation.ts";
+import { workflowDefinitions } from "../workflows/workflow-definitions.ts";
+import { applySafeChanges, runWorkflow } from "../workflows/workflows.ts";
+import { benchmarkRecords } from "../../data/benchmark.ts";
+import { metafieldRegistry } from "../../config/metafields.ts";
+import { dashboardModules } from "../../platform/modules.ts";
+import { createManagedValue } from "../shared/provenance.ts";
 import type {
   ApprovalQueueFilters,
   Product,
   RollbackFilters,
   RollbackSnapshot,
   WorkflowTrigger
-} from "../types.ts";
+} from "../../types.ts";
 
 function findProduct(state: PersistedState, productId: string): Product {
   const product = state.products.find((candidate) => candidate.id === productId);

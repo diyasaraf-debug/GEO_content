@@ -1,4 +1,4 @@
-import type { CatalogHealthSnapshot, Product } from "../types.ts";
+import type { CatalogHealthSnapshot, Product } from "../../types.ts";
 
 function coverage(filled: number, total: number) {
   return {

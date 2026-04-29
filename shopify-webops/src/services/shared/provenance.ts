@@ -1,4 +1,4 @@
-import type { ManagedValue, SourceType } from "../types.ts";
+import type { ManagedValue, SourceType } from "../../types.ts";
 
 export function createManagedValue<T>(
   value: T,
