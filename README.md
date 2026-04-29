@@ -18,7 +18,7 @@ Reddit Posts -> Classify -> Generate Queries -> Approve Queries -> Research Sour
 
 ### 1. Reddit Scraping
 
-- **File**: `src/reddit_scrape.js` + `import_reddit_to_db.py`
+- **File**: `scrapers/reddit_scrape.js` + `pipeline/data/reddit_import.py`
 - **Trigger**: Manual (UI scrape button) or cron (daily midnight)
 
 **Schema** (`reddit_posts` table):
@@ -60,8 +60,8 @@ Reddit Posts -> Classify -> Generate Queries -> Approve Queries -> Research Sour
 
 ### 2. Classification
 
-- **File**: `build_slot_sheet.py` -> `classify_row()`
-- **Trigger**: Auto after scrape (background thread), or `cron_pipeline.py --job classify`
+- **File**: `pipeline/slot_sheet.py` -> `classify_row()`
+- **Trigger**: Auto after scrape (background thread), or `pipeline.cron --job classify`
 - **LLM**: Gemini 3.1 Pro
 
 **Schema** (`research` table):
@@ -106,8 +106,8 @@ Reddit Posts -> Classify -> Generate Queries -> Approve Queries -> Research Sour
 
 ### 3. Query Generation
 
-- **File**: `build_slot_sheet.py` -> `generate_slot_queries()`
-- **Trigger**: Daily cron 7am (`cron_pipeline.py --job queries --limit 20`)
+- **File**: `pipeline/slot_sheet.py` -> `generate_slot_queries()`
+- **Trigger**: Daily cron 7am (`pipeline.cron --job queries --limit 20`)
 - **LLM**: Gemini 3.1 Pro - clerk-thinking approach with 6 mandatory modifier categories
 - **Default limit**: 20 (configurable from UI, persists)
 
@@ -144,11 +144,11 @@ ORDER BY
 - **Action**: User approves/rejects each query via dropdown
 - **Auto-triggers**: Answer generation (Stage 5) immediately in background thread when approved via API
 - **Auto-approve cron** (daily 4pm): If no queries were manually approved today, auto-approve yesterday's pending batch
-- **Cron fallback**: `cron_pipeline.py --job answers` for batch processing approved queries
+- **Cron fallback**: `pipeline.cron --job answers` for batch processing approved queries
 
 ### 5. Source Research
 
-- **File**: `research_sources.py` -> `research_row_sources()`
+- **File**: `pipeline/research/sources.py` -> `research_row_sources()`
 - **Trigger**: Called by answer generation (shared per research row)
 - **Input**: Research row fields
 - **Process**: 8 search queries (Serper API) -> fetch pages -> Gemini extracts claims/experts -> filter by relevance >= 0.3
@@ -167,7 +167,7 @@ ORDER BY
 
 ### 6. Answer Generation (Two-Pass)
 
-- **File**: `generate_answers.py` -> `generate_answer()`
+- **File**: `pipeline/generate/answers.py` -> `generate_answer()`
 
 **Pass 1 - Draft with Reasoning** (free text, no JSON constraint):
 - LLM plans topics, extracts source data points, picks structure format
@@ -199,7 +199,7 @@ ORDER BY
 
 ### 7. Hinglish Generation
 
-- **File**: `generate_hinglish_answers.py` -> `generate_hinglish_answer()`
+- **File**: `pipeline/generate/hinglish.py` -> `generate_hinglish_answer()`
 - **Input**: Approved EN answer
 - **LLM**: Gemini 3.1 Pro
 - **Output**: New row in `answers` with `language = 'hinglish'`, linked via `canonical_answer_id`
@@ -207,7 +207,7 @@ ORDER BY
 
 ### 8. Schema Generation
 
-- **File**: `generate_schema.py` -> `generate_schema()`
+- **File**: `pipeline/generate/schema.py` -> `generate_schema()`
 - **Input**: Answer HTML + metadata
 - **Output**: `schema_documents` table - FAQPage JSON-LD with:
   - Clean plain text (HTML stripped for `text` field)
@@ -220,7 +220,7 @@ ORDER BY
 
 ### 9. Publishing
 
-- **File**: `publish_shopify.py`
+- **File**: `pipeline/publish/shopify.py`
 - **Routes**: Each brand -> its own Shopify store
 - **URL structure**: `<brand>.com/faq/<seo-slug>`
 - **Publishes**: HTML body + JSON-LD schema embedded + alternate language link
@@ -231,7 +231,7 @@ ORDER BY
 
 Evals run automatically BEFORE content becomes visible in UI. Users never see low-quality queries or answers.
 
-- **File**: `eval_pipeline.py` + integrated into `cron_pipeline.py`
+- **File**: `pipeline/eval.py` + integrated into `pipeline/cron.py`
 - **Query checks**: Naturalness (Indian English), modifier coverage (6 categories), brand assignment
 - **Answer checks**: Depth, source quality, Indian context, language, actionability
 - **Thresholds**: Queries >= 9/10, Answers >= 7/10
@@ -313,41 +313,41 @@ Configurable via `GET/PATCH /api/config` or from UI. CLI `--limit` flag override
 
 ```bash
 # Scrape Reddit (checks which subs are due)
-python3 cron_pipeline.py --job scrape --limit 50
+python3 -m pipeline.cron --job scrape --limit 50
 
 # Classify Reddit posts
-python3 cron_pipeline.py --job classify --limit 20
+python3 -m pipeline.cron --job classify --limit 20
 
 # Generate queries (with eval gate, reads limit from DB config)
-python3 cron_pipeline.py --job queries
+python3 -m pipeline.cron --job queries
 
 # Generate answers (with eval gate, reads limit from DB config)
-python3 cron_pipeline.py --job answers
+python3 -m pipeline.cron --job answers
 
 # Auto-approve yesterday's queries if none approved today
-python3 cron_pipeline.py --job auto_approve
+python3 -m pipeline.cron --job auto_approve
 
 # All jobs in sequence
-python3 cron_pipeline.py --job all --limit 20
+python3 -m pipeline.cron --job all --limit 20
 
 # Generate Hinglish + Schema
-python3 run_hinglish_and_schema.py
+python3 -m pipeline.orchestrators.hinglish_and_schema
 
 # Publish to Shopify
-python3 publish_shopify.py --limit 10
+python3 -m pipeline.publish.shopify --limit 10
 ```
 
 ### Cron (automated)
 
 ```bash
 # Midnight - scrape Reddit (checks which subs are due)
-0 0 * * * cd /path/to/contentus && python3 cron_pipeline.py --job scrape --limit 50
+0 0 * * * cd /path/to/contentus && python3 -m pipeline.cron --job scrape --limit 50
 
 # 7am - generate queries for top N classified research rows (N from DB config)
-0 7 * * * cd /path/to/contentus && python3 cron_pipeline.py --job queries
+0 7 * * * cd /path/to/contentus && python3 -m pipeline.cron --job queries
 
 # 4pm - auto-approve yesterday's queries if none manually approved today
-0 16 * * * cd /path/to/contentus && python3 cron_pipeline.py --job auto_approve
+0 16 * * * cd /path/to/contentus && python3 -m pipeline.cron --job auto_approve
 ```
 
 **Note**: Answer generation is triggered immediately when queries are approved (via UI or auto-approve). The `--job answers` command is a fallback for batch processing.
