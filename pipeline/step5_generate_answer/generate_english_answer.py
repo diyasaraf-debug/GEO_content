@@ -792,6 +792,18 @@ def post_process_answer(
     except Exception:
         pass
 
+    # ── Step 2.7: Bold density gate ──
+    # Even after deterministic bolding, an LLM may have left over-emphasized
+    # spans that push density above the visual-noise threshold. Strip the
+    # weakest candidates (single words, short fragments) until density is
+    # back under target. Mirrors the blog-side formatting evaluator so FAQs
+    # don't render as bold-stuffed walls.
+    try:
+        from blog.step2_evaluate_formatting.evaluate_formatting import strip_excess_bold
+        answer_html = strip_excess_bold(answer_html)
+    except Exception:
+        pass
+
     # ── Step 3: Ingredient conflict check ──
     warned = _extract_warned_ingredients(answer_html)
     # Build set of ingredients our brand actually sells
