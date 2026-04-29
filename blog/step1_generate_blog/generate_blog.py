@@ -1260,7 +1260,7 @@ def main():
         # and add rel="nofollow noopener". Same rule the retroactive scrub
         # uses, applied here so freshly generated blogs are clean.
         try:
-            from pipeline.seo_policy import enforce_referral_policy
+            from pipeline.shared.seo_link_policy import enforce_referral_policy
             blog_html, _ = enforce_referral_policy(blog_html, conn)
             if blog_html_hinglish:
                 blog_html_hinglish, _ = enforce_referral_policy(blog_html_hinglish, conn)

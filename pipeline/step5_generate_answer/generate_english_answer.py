@@ -609,7 +609,7 @@ def link_recommended_products(
         # "sunscreen" / "face wash" are skipped; "vitamin c serum",
         # "haldi turmeric sunscreen", full product names pass.
         try:
-            from pipeline.seo_policy import is_acceptable_anchor_text as _ok
+            from pipeline.shared.seo_link_policy import is_acceptable_anchor_text as _ok
             if not _ok(display):
                 continue
         except Exception:
@@ -832,7 +832,7 @@ def post_process_answer(
     # rule the retroactive scrub uses, applied at generation so future
     # answers are clean by construction.
     try:
-        from pipeline.seo_policy import enforce_referral_policy
+        from pipeline.shared.seo_link_policy import enforce_referral_policy
         answer_html, _ = enforce_referral_policy(answer_html)
     except Exception as _e:
         print(f"  [referral-policy] skipped: {_e}")
