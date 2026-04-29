@@ -643,8 +643,8 @@ function MetafieldsTab({ product, onRefresh }: { product: Product; onRefresh: ()
   return (
     <div>
       <div className="rounded border border-cream-border overflow-hidden bg-white">
-        <div className="grid grid-cols-[280px_1fr_90px_60px] gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border">
-          {['Field', 'Value', 'Stability', 'Status'].map(h => (
+        <div className="grid grid-cols-[280px_1fr_60px] gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border">
+          {['Field', 'Value', 'Status'].map(h => (
             <span key={h} className="text-2xs font-semibold text-editorial-muted uppercase tracking-wider">{h}</span>
           ))}
         </div>
@@ -653,12 +653,11 @@ function MetafieldsTab({ product, onRefresh }: { product: Product; onRefresh: ()
           const hasValue = mf?.value != null && mf.value !== '';
           const fullVal = hasValue ? String(mf!.value) : '';
           return (
-            <div key={k} className={`grid grid-cols-[280px_1fr_90px_60px] gap-3 px-4 py-3 items-start hover:bg-cream-dark/30 transition-colors ${i < keys.length - 1 ? 'border-b border-cream-border/60' : ''}`}>
+            <div key={k} className={`grid grid-cols-[280px_1fr_60px] gap-3 px-4 py-3 items-start hover:bg-cream-dark/30 transition-colors ${i < keys.length - 1 ? 'border-b border-cream-border/60' : ''}`}>
               <span className="text-xs font-mono text-editorial-muted break-all" title={k}>{k}</span>
               <span className={`text-sm break-words ${hasValue ? 'text-navy' : 'text-editorial-muted/40 italic'}`} title={fullVal}>
                 {hasValue ? fullVal : '—'}
               </span>
-              <StabilityBadge type="periodic" />
               <StatusIcon status={hasValue ? 'ok' : 'empty'} />
             </div>
           );

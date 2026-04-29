@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen, Package, FolderTree, Building2, Download,
   Loader2, ChevronDown, ChevronRight, RefreshCw, Plus,

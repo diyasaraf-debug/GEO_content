@@ -25,7 +25,6 @@ const TABS: { id: ConfigTab; label: string; icon: React.ElementType; hint: strin
   { id: 'automation',     label: 'Automation',     icon: Workflow,   hint: 'Which workflows run automatically vs. require human approval — drift checks, fill jobs, retry-on-failure.' },
   { id: 'integrations',   label: 'Integrations',   icon: Plug,       hint: 'External system credentials — Shopify store tokens, AI provider key, webhook secret. Configured per-brand.' },
   { id: 'breadcrumbs',    label: 'Breadcrumbs',    icon: GitBranch,  hint: 'Category-path settings used to build the SPT > Subcategory > Product breadcrumbs that show on the PDP.' },
-  { id: 'tag-mappings',   label: 'Tag Mappings',   icon: Map,        hint: 'Aliases that map raw tags from Shopify into the canonical attribute values you use elsewhere.' },
 ];
 
 // Attributes tab now reads live registry from /api/metafields/registry —
@@ -1853,7 +1852,6 @@ export default function ConfigScreen({ brand }: { brand: string }) {
       {tab === 'automation'      && <AutomationTab />}
       {tab === 'integrations'    && <IntegrationsTab />}
       {tab === 'breadcrumbs'     && <BreadcrumbsTab brand={brand} />}
-      {tab === 'tag-mappings'    && <TagMappingsTab />}
     </div>
   );
 }
