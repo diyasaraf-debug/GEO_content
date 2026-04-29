@@ -15,6 +15,7 @@ shopify-webops/storage/
 # Node
 node_modules/
 UI/node_modules/
+UI/dist/
 
 # Outputs / test artifacts
 outputs/

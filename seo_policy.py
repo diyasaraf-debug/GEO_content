@@ -1,0 +1,196 @@
+"""SEO link policy — anchor-text + referral rules.
+
+Two rules, applied to any HTML body before publish:
+
+  1. Cap external (non-own-brand) anchors to ONE per page. Keep the most
+     authoritative (tier1 > tier2 > everything else, falling back to first
+     occurrence). Unwrap the rest to plain text.
+  2. Add rel="nofollow noopener" to the surviving external anchor.
+
+Plus the anchor-text rule (`is_acceptable_anchor_text`):
+  Internal product anchors must contain the SPECIFIC product name (e.g.
+  "vitamin c serum", "haldi turmeric sunscreen") — never a single
+  category word ("sunscreen", "face wash", "serum"). The rule:
+    - At least 2 meaningful words (drop articles)
+    - Not all words are pure category descriptors
+
+Internal anchors (host in OWN_BRANDS) are otherwise encouraged.
+
+Used by:
+  - generate_answers.py (post-processing)
+  - blog/generate_blog.py (post-processing)
+  - apply_referral_policy.py (retroactive referral-policy cleanup)
+  - apply_anchor_text_policy.py (retroactive anchor-text cleanup)
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from typing import Dict, Optional, Tuple
+
+from source_filters import is_own_brand, host_of
+
+# Capture full anchor including attributes + inner text.
+_ANCHOR_RE = re.compile(
+    r'<a\b([^>]*)\bhref\s*=\s*["\']([^"\']+)["\']([^>]*)>(.*?)</a>',
+    re.IGNORECASE | re.DOTALL,
+)
+
+_TIER_PRIORITY = {"tier1": 3, "tier2": 2, "tier3": 1}
+
+# ── Anchor-text policy ─────────────────────────────────────────────────
+# Words that are too generic to anchor a product link on their own. A
+# product anchor must always include something distinctive (ingredient,
+# brand prefix, descriptor) in addition to whatever category word fits.
+CATEGORY_WORDS = {
+    "sunscreen", "sunscreens", "moisturiser", "moisturisers",
+    "moisturizer", "moisturizers", "cleanser", "cleansers",
+    "serum", "serums", "cream", "creams", "toner", "toners",
+    "mask", "masks", "lotion", "lotions",
+    "shampoo", "shampoos", "conditioner", "conditioners",
+    "wash", "washes", "scrub", "scrubs", "exfoliator", "exfoliators",
+    "balm", "balms", "oil", "oils", "gel", "gels", "spray", "sprays",
+    "foundation", "concealer", "lipstick", "kit", "kits",
+    "face", "eye", "lip", "body", "hair", "skin",
+    "treatment", "treatments", "product", "products",
+}
+
+# Articles / determiners stripped before counting "meaningful" tokens
+_ARTICLE_TOKENS = {"the", "a", "an", "this", "your", "our", "my"}
+
+
+def is_acceptable_anchor_text(text: str) -> bool:
+    """True if `text` is allowed as the visible anchor for an internal
+    product link.
+
+    Reject single category words like "sunscreen" or "face wash" — too
+    generic, leaks SEO juice and gives users no signal what they'll get.
+    Accept multi-word product names with a distinctive token like
+    "vitamin c serum" or "haldi turmeric sunscreen".
+
+    Rules:
+      - Strip HTML tags.
+      - Drop articles (the, a, an, this, your, ...).
+      - Need >= 2 meaningful tokens.
+      - Reject if EVERY meaningful token is a category word (e.g.
+        "face wash", "eye cream").
+    """
+    if not text:
+        return False
+    plain = re.sub(r"<[^>]+>", "", text).strip()
+    tokens = [t for t in re.split(r"\W+", plain) if t]
+    meaningful = [t for t in tokens if t.lower() not in _ARTICLE_TOKENS]
+    if len(meaningful) < 2:
+        return False
+    if all(t.lower() in CATEGORY_WORDS for t in meaningful):
+        return False
+    return True
+
+
+def _build_url_authority_lookup(conn: sqlite3.Connection) -> Dict[str, int]:
+    """Return {url -> tier-priority-int} from the `sources` table so we can
+    rank external anchors by authority. Higher int = higher priority."""
+    lookup: Dict[str, int] = {}
+    rows = conn.execute(
+        "SELECT url, authority_level FROM sources WHERE url IS NOT NULL"
+    ).fetchall()
+    for url, lvl in rows:
+        if not url:
+            continue
+        prio = _TIER_PRIORITY.get((lvl or "").strip(), 0)
+        # Keep the highest priority if URL appears multiple times
+        if prio > lookup.get(url, -1):
+            lookup[url] = prio
+    return lookup
+
+
+def _strip_rel_attr(attrs: str) -> str:
+    """Remove any existing rel="..." from an attribute string."""
+    return re.sub(r'\s*\brel\s*=\s*["\'][^"\']*["\']', "", attrs, flags=re.IGNORECASE)
+
+
+def _add_nofollow(attrs_left: str, attrs_right: str) -> Tuple[str, str]:
+    """Strip any existing rel and inject rel="nofollow noopener".
+    Returns the new (left_attrs, right_attrs)."""
+    left = _strip_rel_attr(attrs_left)
+    right = _strip_rel_attr(attrs_right)
+    # Append the new rel attribute to the right side (after href)
+    right_with_rel = right.rstrip() + ' rel="nofollow noopener"'
+    return left, right_with_rel
+
+
+def enforce_referral_policy(
+    html: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Tuple[str, Dict[str, int]]:
+    """Apply the SEO referral policy to an HTML body.
+
+    Args:
+      html: source HTML
+      conn: optional DB connection — if provided, used to rank external
+        anchors by their `sources.authority_level`. Without it, we keep
+        the first external anchor by document order.
+
+    Returns:
+      (new_html, stats) where stats has {kept, stripped, rel_added,
+      internal_kept}.
+
+    Behaviour:
+      - Internal anchors (host in OWN_BRANDS): pass through untouched.
+      - External anchors: keep only the highest-authority one (tie-break
+        by first occurrence). Strip the rest by unwrapping. Add
+        rel="nofollow noopener" to the survivor.
+    """
+    if not html:
+        return html, {"kept": 0, "stripped": 0, "rel_added": 0, "internal_kept": 0}
+
+    authority = _build_url_authority_lookup(conn) if conn is not None else {}
+
+    # First pass: enumerate external matches and pick the survivor.
+    matches = list(_ANCHOR_RE.finditer(html))
+    external_indices = []
+    for i, m in enumerate(matches):
+        href = m.group(2)
+        if href.startswith("#"):
+            continue
+        if not is_own_brand(href):
+            external_indices.append(i)
+
+    survivor_idx: Optional[int] = None
+    if external_indices:
+        # Rank by (authority desc, document order asc)
+        external_indices.sort(
+            key=lambda i: (-authority.get(matches[i].group(2), 0), i)
+        )
+        survivor_idx = external_indices[0]
+
+    # Second pass: rebuild the HTML, applying the rule per match.
+    out_parts = []
+    last_end = 0
+    stats = {"kept": 0, "stripped": 0, "rel_added": 0, "internal_kept": 0}
+    for i, m in enumerate(matches):
+        out_parts.append(html[last_end : m.start()])
+        href = m.group(2)
+        attrs_left = m.group(1) or ""
+        attrs_right = m.group(3) or ""
+        inner = m.group(4)
+        if href.startswith("#") or is_own_brand(href):
+            # Internal / fragment — pass through unchanged
+            out_parts.append(m.group(0))
+            if not href.startswith("#"):
+                stats["internal_kept"] += 1
+        else:
+            if i == survivor_idx:
+                # Keep this one, force rel="nofollow noopener"
+                left, right = _add_nofollow(attrs_left, attrs_right)
+                out_parts.append(f'<a{left} href="{href}"{right}>{inner}</a>')
+                stats["kept"] += 1
+                stats["rel_added"] += 1
+            else:
+                # Unwrap — keep just the inner text
+                out_parts.append(inner)
+                stats["stripped"] += 1
+        last_end = m.end()
+    out_parts.append(html[last_end:])
+    return "".join(out_parts), stats
