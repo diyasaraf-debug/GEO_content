@@ -4,8 +4,8 @@
   "private": true,
   "description": "Contentus — content pipeline: Reddit scraping, FAQ generation, blog pipeline, and Shopify WebOps.",
   "scripts": {
-    "scrape:weekly": "node src/reddit_scrape.js --mode weekly",
-    "scrape:monthly": "node src/reddit_scrape.js --mode monthly"
+    "scrape:weekly": "node scrapers/reddit_scrape.js --mode weekly",
+    "scrape:monthly": "node scrapers/reddit_scrape.js --mode monthly"
   },
   "dependencies": {
     "playwright": "^1.54.0"
