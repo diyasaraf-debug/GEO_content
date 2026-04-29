@@ -570,8 +570,9 @@ function TemplatesTab() {
   return (
     <div className="space-y-4">
       <div className="flex items-baseline justify-between">
-        <p className="text-sm text-editorial-muted">
-          Prompt scaffolds the AI generators inject when writing content. Active templates override the hardcoded defaults; productType="default" applies to anything without a specific match.
+        <p className="text-xs text-editorial-muted/80">
+          A <em>format</em> like <code className="font-mono bg-cream-dark px-1 rounded">[Brand] [Active] Serum — [Size]</code> tells the AI how to structure that field for that product type.
+          {' '}<span className="text-editorial-muted/60">"default" applies when no specific match.</span>
         </p>
         {!adding && (
           <button onClick={() => setAdding(true)}
@@ -622,7 +623,7 @@ function TemplatesTab() {
           style={{ gridTemplateColumns: '120px 110px 1fr 70px 70px' }}>
           <span>Product Type</span>
           <span>Field</span>
-          <span>Scaffold</span>
+          <span>Format &amp; example</span>
           <span>Active</span>
           <span />
         </div>
@@ -653,6 +654,52 @@ function TemplatesTab() {
       </p>
     </div>
   );
+}
+
+// Sample values for rendering an example next to each format. Keep these
+// realistic so the user can read the example and immediately see what the
+// AI would produce when applied to a real product.
+const TEMPLATE_SAMPLE_VALUES: Record<string, string> = {
+  Brand: 'Aqualogica',
+  Vendor: 'Aqualogica',
+  'Key Actives': 'Vitamin C',
+  'Active Name': 'Vitamin C',
+  'Active%': '5%',
+  Active: 'Vitamin C',
+  'Product Type': 'Serum',
+  Size: '30 ml',
+  'Size/Volume': '30 ml',
+  Volume: '30 ml',
+  'Pack Size': '30 ml',
+  'Skin Type': 'Oily Skin',
+  'Skin Concern': 'Dull Skin',
+  'Skin Type/Concern': 'Oily Skin',
+  'SPF if applicable': 'SPF 50+',
+  'Product Title': 'Vitamin C Serum',
+  'Kit Name': 'Detan Duo',
+  'Kit Theme': 'Brightening',
+  N: '50',
+  '+++': '++++',
+  'Item A': 'Sunscreen',
+  'Item B': 'Cleanser',
+  role: 'cleanser',
+  X: '15',
+};
+
+function renderTemplatePreview(scaffold: string): { tokens: Array<{ kind: 'text' | 'placeholder'; value: string }>; sample: string } {
+  if (!scaffold) return { tokens: [], sample: '' };
+  // Split on bracketed placeholders. Keep the text between brackets too.
+  const parts = scaffold.split(/(\[[^\]]+\])/g).filter(Boolean);
+  const tokens: Array<{ kind: 'text' | 'placeholder'; value: string }> = parts.map(p => {
+    if (p.startsWith('[') && p.endsWith(']')) {
+      return { kind: 'placeholder', value: p.slice(1, -1) };
+    }
+    return { kind: 'text', value: p };
+  });
+  const sample = tokens
+    .map(t => t.kind === 'placeholder' ? (TEMPLATE_SAMPLE_VALUES[t.value] ?? `〈${t.value}〉`) : t.value)
+    .join('');
+  return { tokens, sample };
 }
 
 function TemplateRow({
@@ -715,9 +762,25 @@ function TemplateRow({
       style={{ gridTemplateColumns: '120px 110px 1fr 70px 70px' }}>
       <span className="text-xs font-medium text-navy mt-0.5">{template.productType}</span>
       <span className="text-2xs bg-navy/8 text-navy border border-navy/15 px-1.5 py-0.5 rounded w-fit mt-0.5">{FIELD_DISPLAY[template.field]}</span>
-      <div className="min-w-0">
-        <p className="text-xs text-editorial-text font-mono leading-relaxed">{template.scaffold}</p>
-        {template.notes && <p className="text-2xs text-editorial-muted/60 italic mt-0.5">{template.notes}</p>}
+      <div className="min-w-0 space-y-1">
+        {(() => {
+          const { tokens, sample } = renderTemplatePreview(template.scaffold);
+          return (
+            <>
+              <div className="text-xs text-editorial-text font-mono leading-relaxed flex flex-wrap items-center gap-1">
+                {tokens.map((t, i) =>
+                  t.kind === 'placeholder'
+                    ? <span key={i} className="bg-rust/10 text-rust border border-rust/20 px-1.5 py-0.5 rounded text-2xs font-medium">{t.value}</span>
+                    : <span key={i} className="text-editorial-text">{t.value}</span>
+                )}
+              </div>
+              <p className="text-2xs text-editorial-muted/70 italic">
+                <span className="text-editorial-muted/50 not-italic">Example:</span> {sample}
+              </p>
+            </>
+          );
+        })()}
+        {template.notes && <p className="text-2xs text-editorial-muted/60 italic">{template.notes}</p>}
       </div>
       <button onClick={onToggle} disabled={isActing}
         className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded font-medium transition-colors w-fit ${
