@@ -13,6 +13,8 @@ Usage:
   python3 blog/regenerate_images.py --dry-run          # list what would regen
   python3 blog/regenerate_images.py --blog-id 4        # one blog
   python3 blog/regenerate_images.py                    # all published blogs
+  python3 blog/regenerate_images.py --include-unpublished
+                                                       # all blogs in DB (incl. drafts)
 """
 
 import argparse
@@ -71,6 +73,8 @@ def main():
     parser.add_argument("--db-path", default=DB_PATH)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--blog-id", type=int, default=None)
+    parser.add_argument("--include-unpublished", action="store_true",
+                        help="Include drafts/unpublished blogs (default: published only).")
     args = parser.parse_args()
 
     conn = sqlite3.connect(args.db_path)
@@ -78,6 +82,12 @@ def main():
 
     if args.blog_id is not None:
         blog_ids = [args.blog_id]
+    elif args.include_unpublished:
+        blog_ids = [
+            r[0] for r in conn.execute(
+                "SELECT id FROM blog_posts ORDER BY id"
+            ).fetchall()
+        ]
     else:
         blog_ids = [
             r[0] for r in conn.execute(

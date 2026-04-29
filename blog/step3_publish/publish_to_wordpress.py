@@ -150,6 +150,14 @@ def _create_post(
             payload["categories"] = [int(category_id)]
         except ValueError:
             pass
+    # Tags: comma-separated list of WP tag IDs. Without this env var, posts
+    # ship with no tags assigned (which Yoast/SEO scores penalise).
+    tag_ids_raw = os.environ.get("WP_MAMAEARTH_DEFAULT_TAG_IDS", "").strip()
+    if tag_ids_raw:
+        try:
+            payload["tags"] = [int(x.strip()) for x in tag_ids_raw.split(",") if x.strip()]
+        except ValueError:
+            pass
 
     # Idempotency: if a post already exists at this exact slug, update in place.
     existing = _find_post_by_slug(slug) if slug else None

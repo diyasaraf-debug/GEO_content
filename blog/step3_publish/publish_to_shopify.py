@@ -440,9 +440,27 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
         }
         if slug_for_lang:
             payload["handle"] = slug_for_lang
+        meta_title = _lang_meta_title(blog, lang)
         meta_desc = _lang_meta_desc(blog, lang)
         if meta_desc:
             payload["summary"] = meta_desc
+        # Shopify SEO metafields (global.title_tag / global.description_tag)
+        # — equivalent of Yoast meta_title/meta_description on WordPress.
+        # These appear in Shopify admin under "Search engine listing" and
+        # are emitted as <title> / <meta name="description"> on the public page.
+        seo_metafields = []
+        if meta_title:
+            seo_metafields.append({
+                "namespace": "global", "key": "title_tag",
+                "type": "single_line_text_field", "value": meta_title,
+            })
+        if meta_desc:
+            seo_metafields.append({
+                "namespace": "global", "key": "description_tag",
+                "type": "multi_line_text_field", "value": meta_desc,
+            })
+        if seo_metafields:
+            payload["metafields"] = seo_metafields
 
         if lang == "en" and not image_cdn_url:
             if blog.get("image_base64") and blog.get("image_filename"):

@@ -65,6 +65,28 @@ def _tokens(s: str) -> set:
     return {t for t in re.split(r"\W+", (s or "").lower()) if t and t not in _STOP}
 
 
+def _apply_recency_boost(candidates: List[Dict[str, Any]]) -> None:
+    """Multiply each candidate's score by (1 + 0.3 * recency_factor) where
+    recency_factor is the candidate's id normalized to the candidate pool's
+    max id [0,1]. Auto-increment id is used as a no-extra-column recency
+    proxy (newer rows = larger ids).
+
+    Newer items get up to a 30% score bump. This counteracts the natural
+    bias where the earliest published pages accumulate inbound related-read
+    links forever while newer content stays invisible. The boost is gentle
+    enough that strong topical matches still win — it only breaks ties
+    among similarly-scored candidates."""
+    if not candidates:
+        return
+    max_id = max(c.get("id") or 0 for c in candidates)
+    if max_id <= 0:
+        return
+    for c in candidates:
+        cid = c.get("id") or 0
+        recency = cid / max_id  # 0..1
+        c["score"] = c["score"] * (1 + 0.3 * recency)
+
+
 def _find_related(
     conn: sqlite3.Connection,
     research_id: int,
@@ -107,7 +129,7 @@ def _find_related(
         if score <= 0:
             continue
         candidates.append({
-            "title": title, "url": url, "score": score,
+            "id": aid, "title": title, "url": url, "score": score,
             "kind": "faq", "brand": b,
         })
 
@@ -128,11 +150,12 @@ def _find_related(
         if score <= 0:
             continue
         candidates.append({
-            "title": title, "url": url, "score": score,
+            "id": bid, "title": title, "url": url, "score": score,
             "kind": "blog", "brand": b,
         })
 
     # Rank desc, distinct URLs, top `count`
+    _apply_recency_boost(candidates)
     candidates.sort(key=lambda x: -x["score"])
     seen, picked = set(), []
     for c in candidates:
@@ -183,17 +206,17 @@ def _find_related_for_blog(
             score += 5
         if score <= 0:
             continue
-        candidates.append({"title": t, "url": url, "score": score, "kind": "blog"})
+        candidates.append({"id": bid, "title": t, "url": url, "score": score, "kind": "blog"})
 
     # Published FAQs — ranked by token overlap with research.entity/sub_entity
     faq_rows = conn.execute(
-        """SELECT a.title, a.published_url, a.brand, r.entity, r.sub_entity
+        """SELECT a.id, a.title, a.published_url, a.brand, r.entity, r.sub_entity
            FROM answers a
            JOIN research r ON r.id = a.research_id
            WHERE a.published_url IS NOT NULL AND a.published_url != ''
              AND a.language = 'en'""",
     ).fetchall()
-    for t, url, b, ent, sub in faq_rows:
+    for aid, t, url, b, ent, sub in faq_rows:
         if self_url and url == self_url:
             continue
         overlap = cur_tokens & (_tokens(ent) | _tokens(sub))
@@ -202,8 +225,9 @@ def _find_related_for_blog(
             score += 5
         if score <= 0:
             continue
-        candidates.append({"title": t, "url": url, "score": score, "kind": "faq"})
+        candidates.append({"id": aid, "title": t, "url": url, "score": score, "kind": "faq"})
 
+    _apply_recency_boost(candidates)
     candidates.sort(key=lambda x: -x["score"])
     seen, picked = set(), []
     for c in candidates:

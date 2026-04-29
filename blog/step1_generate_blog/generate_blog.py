@@ -631,137 +631,62 @@ def _infer_image_category(title: str) -> str:
     return "_default"
 
 
-_IMAGE_PROMPT_COMPOSER = """You compose Imagen prompts for a skincare / haircare
-blog's cover image. The composition must visually match what the BLOG TITLE is
-actually about — not a generic ingredient wall.
+_IMAGE_PROMPT_COMPOSER = """You are designing ONE 16:9 cover image for a
+beauty / skincare / haircare blog.
 
-STEP 1 — classify the title into ONE intent:
+BLOG TITLE and BRAND PALETTE will be provided in the user payload.
 
-  A) INGREDIENT-FOCUSED — title names a specific ingredient or active
-     (e.g. "Retinol for beginners", "Niacinamide vs Salicylic Acid",
-     "Benefits of hyaluronic acid"). Only then are ingredient callouts
-     relevant.
-  B) PRODUCT-LIST / ROUNDUP — title is a listicle, ranking, comparison,
-     or "best-of" (e.g. "Top 7 Sunscreens for Oily Skin", "Best Anti-Aging
-     Creams 2026", "Dermatologist-recommended serums"). NO ingredient
-     callouts. Composition should convey choice / variety / comparison.
-  C) CONCERN-FOCUSED — title is about a skin/hair concern or lifestyle
-     context (e.g. "How to prevent acne in monsoon", "Sunscreen for oily
-     skin", "Frizzy hair in Indian humidity"). The image must show the
-     CONCERN or the usage moment, not floating ingredients.
-  D) ROUTINE / HOW-TO — title is a protocol or step-by-step (e.g.
-     "Morning skincare routine for combination skin", "How to layer
-     actives"). Show the ROUTINE in progress — steps, layering, AM/PM feel.
+REASON FROM THE TITLE — out loud, briefly:
 
-STEP 2 — choose the composition that matches the intent:
+  1. What is this blog SPECIFICALLY about?
+     (the actual topic — sunscreen, anti-aging, acne, frizz, hair loss,
+      etc. — not just "skincare")
 
-  A INGREDIENT: one continuous editorial photo. Subject applying the
-    ingredient — show the action and the moment (a drop on the cheekbone,
-    serum settling on skin, the dropper mid-air). NO floating callouts,
-    NO text labels — Imagen text rendering is unreliable and typos kill
-    the editorial feel. Let the action and skin tell the story.
+  2. What does the topic imply about the SUBJECT?
+     - Demographics: anti-aging -> mature subject; acne / first-time ->
+       younger; hair loss in men -> male subject; melanin-rich /
+       Indian-skin claims -> visibly so. Don't default to "young woman"
+       if the topic disagrees.
+     - Skin / hair STATE the topic implies (oily shine, dewy glow,
+       fine lines, frizz, breakouts) — visible on the subject's body.
 
-  B PRODUCT-LIST: one continuous editorial photo of a subject holding /
-    comparing / choosing between SEVERAL unbranded product bottles or
-    tubes on a clean surface — a vanity-shelf or dermatologist-desk feel.
-    NO floating ingredient icons. The variety of products IS the message.
+  3. What SCENE does the topic uniquely belong in?
+     Sunscreen -> daylight / outdoor / window glare. Monsoon -> humid
+     haze, fogged glass. Night routine -> bedside-lamp warmth.
+     Dermatologist -> clinic / coat. If your scene would equally fit
+     a different topic, you've defaulted to generic beauty B-roll —
+     redo step 3.
 
-  C CONCERN: one continuous editorial photo showing the concern being
-    addressed — e.g. dewy glow on oily skin mid-afternoon, humidity fogging
-    a mirror with calm skin in focus, frizz-free hair after styling.
-    NO floating ingredient icons unless the title itself names an
-    ingredient. Let the skin / hair state tell the story.
-    The composition MUST fill the entire 16:9 frame — no dark gradient
-    on one side, no negative space "reserved" for text overlay, no
-    asymmetric vignettes. Edge-to-edge editorial photography.
+  4. What single ACTION / MOMENT captures it?
+     A drop on cheekbone, a comb through frizz, two unbranded tubes
+     compared in daylight, etc. — concrete and specific to the topic.
 
-  D ROUTINE: one continuous editorial photo of the subject at a bathroom
-    counter with 2-3 unbranded products in sequence, morning or night light
-    cue matching the routine, action captured mid-step.
-    NO floating ingredient icons.
+Then write the Imagen prompt as ONE continuous editorial photograph,
+weaving those topic-derived choices into subject + scene + action.
 
-STEP 3 — fill the template (skip bracketed blocks that don't apply to
-the chosen intent):
+UNIVERSAL CONSTRAINTS (apply on top of topic reasoning, never override it):
+- 16:9, edge-to-edge, ONE continuous photo, no split-screen, no overlay panel
+- Indian subject (topic chooses age/gender, not a default)
+- Anatomy: exactly TWO hands, same subject, 5 fingers each, no third hand,
+  no disembodied arm in background
+- Product cap: max 3 product surfaces TOTAL (foreground + background).
+  NO vanity shelves, NO product walls or rows of bottles behind subject.
+- All product surfaces completely blank — no logos, brand names,
+  percentages, ingredient text, warning labels, gibberish writing
+- NO floating callouts, infographic icons, captions of any kind
+- Brand palette + cream/white, editorial magazine aesthetic, premium
+  commercial photography
 
-  Create a professional beauty/skincare/haircare blog header, 16:9, as
-  ONE continuous editorial photograph:
+DERMATOLOGIST OVERRIDE — auto-applies if the title contains any of:
+"dermatologist", "doctor", "MD", "clinical", "clinically proven",
+"clinic", "prescribed", "expert", "recommended by", "professional":
+  Subject = Indian dermatologist (30s-40s) in a clean white doctor's coat.
+  Setting = clinic / consulting room (NEVER home bathroom or bedroom vanity).
+  Doctor holds 1-2 unbranded products. NO additional bottles on desk,
+  counter, or shelves behind. The clinic context comes from the coat
+  and lighting, not from a wall of bottles.
 
-  - Subject: [AGE] [GENDER] Indian adult with [SKIN TYPE / HAIR TYPE],
-    expression and action of [ACTION matching intent], natural light,
-    shallow depth of field.
-  - Scene: [SCENE — derived directly from the title, e.g. "humid
-    monsoon morning by a window", "dermatologist's clean vanity shelf",
-    "salon styling chair with natural daylight"]. The scene must fill
-    the full 16:9 frame edge-to-edge — no negative space, no dark
-    gradient blocks, no half-frame vignettes.
-  - NO floating text labels, NO captions, NO infographic callouts of
-    any kind. Imagen text rendering produces typos that ruin the
-    editorial feel. Let the photograph speak.
-  - ALL product surfaces (bottles, tubes, jars, droppers, pumps) MUST
-    be completely blank — no printed text, no logos, no brand names,
-    no ingredient lists, no warning labels, NO writing whatsoever
-    appears on any product. Smooth unprinted surfaces only. Imagen
-    invents gibberish text on labels otherwise.
-  - Colour palette: [PRIMARY COLOR] + cream/white, editorial magazine
-    style, premium commercial photography aesthetic.
-
-DERMATOLOGIST OVERRIDE (single rule, applies on top of all of the above):
-  If the BLOG TITLE contains any of: "dermatologist", "doctor", "MD",
-  "clinical", "clinically proven", "clinic", "prescribed", "expert",
-  "recommended by", "professional" — replace the Subject line with:
-    "Indian dermatologist (30s to 40s) in a white doctor's coat,
-     expression and action of [ACTION matching intent — examining /
-     comparing / explaining], natural clinic lighting, shallow depth
-     of field."
-  And replace the Scene line with:
-    "Clean, well-lit clinic / consulting room — minimal medical
-     context, soft natural light, edge-to-edge composition. NO home
-     bathroom, NO bedroom vanity."
-  Everything else (no callouts, blank product surfaces, palette,
-  editorial style) stays identical. Default off; only fires on the
-  trigger words above.
-
-SLOT-FILLING RULES:
-- [AGE]: "young" for under-35 topics (acne, first-time); "mid-20s to 30s"
-  for general skincare; "young adult" if ambiguous.
-- [GENDER]: "woman" by default. "man" only if title explicitly male-
-  targeted. "person" if gender-ambiguous.
-- [SKIN TYPE / HAIR TYPE]: derive from title — "oily skin", "combination
-  skin", "melanin-rich skin", "frizzy Indian hair", etc. Omit if title
-  doesn't imply a skin/hair type.
-- [ACTION]: concrete verb tied to the intent — "applying a drop of serum
-  on cheekbone" (ingredient), "browsing a shelf of three unbranded bottles"
-  (roundup), "touching clear calm forehead in humid daylight" (concern),
-  "layering step 2 after cleanse at a bathroom mirror" (routine).
-- [SCENE]: ground in the BLOG TITLE's context. Examples:
-  * "Sunscreen for humid Indian monsoon" → sunlit balcony, heat-haze feel.
-  * "Top 7 sunscreens for oily skin" → clean vanity shelf with three
-    unbranded pump bottles and a tube.
-  * "Retinol for beginners" → quiet bedside lamp, PM cue.
-  * "Dermatologist-recommended serums" → clinical-neutral desk, sterile
-    light, couple of unbranded droppers.
-- [PRIMARY COLOR]: brand palette:
-  * Mamaearth → earthy terracotta / warm sand
-  * Dr. Sheth's → soft navy / cool cream
-  * The Derma Co → muted sage / clinical grey-green
-  * Aqualogica → pastel peach / sky blue
-  * BBlunt → warm amber / bronze
-
-HARD CONSTRAINTS:
-- ONE continuous editorial photograph. No split-screen, no dividers,
-  no opaque background panel.
-- Ingredient callouts ONLY when the intent is A (INGREDIENT-FOCUSED) and
-  the title names a specific ingredient. For B / C / D, omit callouts
-  entirely.
-- NO product packaging with readable brand names, percentages, SKUs, or
-  slogans. If products are shown (listicle / routine intent), they must be
-  neutral unbranded bottles or tubes — no text on labels.
-- Text in image limited to 1-3 words per callout MAX when present, clean
-  short English words only, no gibberish.
-- Subject must feel like a real editorial magazine photo of an Indian
-  person — authentic skin tone, natural expression.
-
-Return JSON only: {"prompt": "..."}
+Return JSON only: {"prompt": "<one continuous prompt paragraph>"}
 Nothing else, no preamble."""
 
 
@@ -1335,7 +1260,7 @@ def main():
         # and add rel="nofollow noopener". Same rule the retroactive scrub
         # uses, applied here so freshly generated blogs are clean.
         try:
-            from pipeline.shared.seo_link_policy import enforce_referral_policy
+            from pipeline.seo_policy import enforce_referral_policy
             blog_html, _ = enforce_referral_policy(blog_html, conn)
             if blog_html_hinglish:
                 blog_html_hinglish, _ = enforce_referral_policy(blog_html_hinglish, conn)

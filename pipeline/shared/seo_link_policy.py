@@ -2,10 +2,11 @@
 
 Two rules, applied to any HTML body before publish:
 
-  1. Cap external (non-own-brand) anchors to ONE per page. Keep the most
-     authoritative (tier1 > tier2 > everything else, falling back to first
-     occurrence). Unwrap the rest to plain text.
-  2. Add rel="nofollow noopener" to the surviving external anchor.
+  1. Tier-based external-anchor whitelist: keep ALL tier1 and tier2 citations
+     (authoritative sources we want credited). Unwrap tier3, unknown, and
+     competitor-brand anchors to plain text. Fallback when no DB connection
+     is supplied: keep the first external anchor by document order.
+  2. Add rel="nofollow noopener" to every surviving external anchor.
 
 Plus the anchor-text rule (`is_acceptable_anchor_text`):
   Internal product anchors must contain the SPECIFIC product name (e.g.
@@ -138,16 +139,18 @@ def enforce_referral_policy(
 
     Behaviour:
       - Internal anchors (host in OWN_BRANDS): pass through untouched.
-      - External anchors: keep only the highest-authority one (tie-break
-        by first occurrence). Strip the rest by unwrapping. Add
-        rel="nofollow noopener" to the survivor.
+      - External anchors: keep ALL whose source is tier1 or tier2 in the
+        `sources` table (priority >= 2). Unwrap everything else (tier3,
+        unknown, competitor brand pages). Add rel="nofollow noopener" to
+        every survivor. When no DB conn is supplied, fall back to keeping
+        the first external anchor by document order.
     """
     if not html:
         return html, {"kept": 0, "stripped": 0, "rel_added": 0, "internal_kept": 0}
 
     authority = _build_url_authority_lookup(conn) if conn is not None else {}
 
-    # First pass: enumerate external matches and pick the survivor.
+    # First pass: enumerate external matches and pick the survivors.
     matches = list(_ANCHOR_RE.finditer(html))
     external_indices = []
     for i, m in enumerate(matches):
@@ -157,13 +160,17 @@ def enforce_referral_policy(
         if not is_own_brand(href):
             external_indices.append(i)
 
-    survivor_idx: Optional[int] = None
+    # Tier-based survivors: every external anchor whose source is tier1 or
+    # tier2 (priority >= 2). When no DB conn was provided we have no tier
+    # data at all — fall back to the legacy "keep first external" rule.
+    survivor_indices: set = set()
     if external_indices:
-        # Rank by (authority desc, document order asc)
-        external_indices.sort(
-            key=lambda i: (-authority.get(matches[i].group(2), 0), i)
-        )
-        survivor_idx = external_indices[0]
+        if conn is not None:
+            for i in external_indices:
+                if authority.get(matches[i].group(2), 0) >= 2:
+                    survivor_indices.add(i)
+        else:
+            survivor_indices.add(external_indices[0])
 
     # Second pass: rebuild the HTML, applying the rule per match.
     out_parts = []
@@ -181,7 +188,7 @@ def enforce_referral_policy(
             if not href.startswith("#"):
                 stats["internal_kept"] += 1
         else:
-            if i == survivor_idx:
+            if i in survivor_indices:
                 # Keep this one, force rel="nofollow noopener"
                 left, right = _add_nofollow(attrs_left, attrs_right)
                 out_parts.append(f'<a{left} href="{href}"{right}>{inner}</a>')

@@ -175,12 +175,43 @@ and no reasoning — delete it.
 
 8. FORMATTING: Use hyphen-minus (-) for dashes, never em dash (—) or en dash (–).
 
+9. SEO KEYPHRASE INTEGRATION: identify the question's search-intent core
+   (the 2-4 word informational phrase a user would search for — e.g.
+   "sunscreen for oily skin", "retinol night routine", "vitamin c serum
+   sensitive skin"). The answer MUST:
+   - Include this keyphrase verbatim (or a near-variant: same words, any
+     order) in the FIRST paragraph, ideally in the first 100 characters.
+   - Use the keyphrase 2-3 times naturally across the body (target density
+     ~0.5-1.5%). Don't keyword-stuff — natural placement only.
+   - Use the keyphrase in section headings where it fits naturally.
+   This is a Yoast SEO requirement; missing keyphrase in intro / zero
+   density flags red on the published page.
+
 ═══════════════════════════════════════
 GUARDRAILS
 ═══════════════════════════════════════
 
 - Never invent citations, expert names, or study details
 - Hyperlink naturally: [Dr. Name, credentials](url) or [Journal](url)
+- When you recommend a specific brand product, use its FULL canonical name
+  (e.g., "Niacinamide 10% Face Serum", never just "serum"). Every product
+  you name in the answer MUST appear verbatim in `products_recommended`
+  (see OUTPUT FORMAT). Don't paraphrase — the post-processor relies on
+  exact string match to attach the correct product URL.
+- Product pool: the `products` payload may include sister-brand items
+  (Aqualogica / Dr. Sheth's / The Derma Co / BBlunt share a cross-brand
+  pool). If the host brand is Mamaearth, only Mamaearth products are in
+  the payload. Prefer host-brand products where they fit; reach for a
+  sister-brand product only when the host catalog genuinely lacks a
+  relevant option. Do NOT add editorial signalling like "from our X line"
+  — just name the product.
+- NEVER name specific third-party / competitor / pharmacy branded SKUs
+  (e.g. 'Episoft AC Moisturiser', 'La Shield Gel', 'Cetaphil', 'Minimalist',
+  'Foxtale', 'Nivea', 'Neutrogena', 'La Roche-Posay', etc.). A publish-time
+  sanitizer rewrites these to generic categories — avoid emitting them in
+  the first place. Say "a pharmacy SPF 30", "a gentle cleanser",
+  "a clinical D2C serum" etc. CATEGORY, not SKU. Clinical studies, named
+  experts, and publications are fine — only third-party product SKUs are out.
 - Reddit/forums: tone reference only, never cite
 - Medical claims: cite if sourced, recommend doctor if not
 - Never use "100% effective", "guaranteed", "permanent" or such claims
@@ -211,6 +242,7 @@ Return JSON only:
   "seo_slug": "from SEO_SLUG line",
   "answer": "full HTML from ANSWER section",
   "related_articles": ["from RELATED_ARTICLES"],
+  "products_recommended": ["exact canonical product names mentioned in the answer, e.g. 'Niacinamide 10% Face Serum'; empty array if none"],
   "verification": {
     "answer_instruction_followed": ["if answer instructions in prompt were followed"],
     "topics_missing": ["items NOT addressed — must be empty"],
@@ -250,20 +282,79 @@ def parse_args() -> argparse.Namespace:
 DB_PATH = os.environ.get("PIPELINE_DB", "data/bpc_pipeline.db")
 
 
-def _get_brand_products(brand: str, limit: int = 30) -> List[Dict[str, str]]:
-    """Fetch products for a brand from the DB. Returns [{name, url, ingredients}]."""
-    if not brand:
-        return []
+def _cross_brand_enabled() -> bool:
+    """Read pipeline_config.cross_brand_recommendations_enabled (default: True)."""
     try:
         import sqlite3
         conn = sqlite3.connect(DB_PATH)
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute(
-            "SELECT name, url, ingredients FROM products WHERE brand = ? LIMIT ?",
-            (brand, limit),
-        ).fetchall()
+        row = conn.execute(
+            "SELECT value FROM pipeline_config WHERE key = 'cross_brand_recommendations_enabled'"
+        ).fetchone()
         conn.close()
-        return [{"name": r["name"], "url": r["url"], "ingredients": r["ingredients"] or ""} for r in rows]
+        if row is None:
+            return True
+        return str(row[0]).strip().lower() in ("true", "1", "yes", "on")
+    except Exception:
+        return True
+
+
+def _get_brand_products(brand: str, limit: int = 30) -> List[Dict[str, str]]:
+    """Fetch products available for recommendation in a given brand's article.
+
+    - Mamaearth host: Mamaearth-only (not on Shopify, stays single-brand).
+    - Shopify host (Aqualogica / Dr. Sheth's / The Derma Co / BBlunt):
+      returns the cross-brand Shopify pool when cross_brand_recommendations_enabled,
+      else brand-only. Each returned dict carries a `brand` field so the buy-button
+      generator can pick the right storefront per product.
+    """
+    if not brand:
+        return []
+    try:
+        from pipeline.step7_publish.publish_to_shopify import CROSS_BRAND_POOL, MAMAEARTH_NOT_ON_SHOPIFY
+        import sqlite3
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+
+        cols = "brand, name, display_name, url, ingredients, description"
+        if brand in MAMAEARTH_NOT_ON_SHOPIFY or not _cross_brand_enabled():
+            rows = conn.execute(
+                f"SELECT {cols} FROM products WHERE brand = ? LIMIT ?",
+                (brand, limit),
+            ).fetchall()
+        elif brand in CROSS_BRAND_POOL:
+            # Host brand first, then one LIMIT per sister brand so no brand
+            # dominates the pool.
+            rows = list(conn.execute(
+                f"SELECT {cols} FROM products WHERE brand = ? LIMIT ?",
+                (brand, limit),
+            ).fetchall())
+            for sister in CROSS_BRAND_POOL:
+                if sister == brand:
+                    continue
+                rows.extend(conn.execute(
+                    f"SELECT {cols} FROM products WHERE brand = ? LIMIT ?",
+                    (sister, limit),
+                ).fetchall())
+        else:
+            rows = conn.execute(
+                f"SELECT {cols} FROM products WHERE brand = ? LIMIT ?",
+                (brand, limit),
+            ).fetchall()
+        conn.close()
+        # `ingredients` now holds ONLY real INCI lists; marketing text lives
+        # in `description`. `display_name` is the short marketing name
+        # (SKU stripped of size suffix) — the LLM should prefer it for inline
+        # mentions over the full `name` to avoid anchors like
+        # "Ultra Matte Sunscreen Gel - 50g".
+        return [
+            {"brand": r["brand"],
+             "name": r["name"],
+             "display_name": (r["display_name"] or r["name"] or "").strip(),
+             "url": r["url"],
+             "ingredients": r["ingredients"] or "",
+             "description": r["description"] or ""}
+            for r in rows
+        ]
     except Exception:
         return []
 
@@ -412,7 +503,13 @@ def generate_answer(
     result = json.loads(text)
 
     # ── Pass 3: Post-process — fix URLs, check ingredient conflicts ──
-    result = post_process_answer(result, query.get("brand", ""))
+    # Pass research_id through so post-processing can append a Related
+    # Reading footer keyed on this row's topic.
+    result = post_process_answer(
+        result,
+        query.get("brand", ""),
+        research_id=research_row.get("id") if research_row else None,
+    )
     return result
 
 
@@ -460,10 +557,93 @@ def _extract_warned_ingredients(html: str) -> List[str]:
     return warned
 
 
-def post_process_answer(result: Dict[str, Any], brand: str) -> Dict[str, Any]:
+def link_recommended_products(
+    html: str,
+    brand: str,
+    recommended_names: List[str],
+    products: Optional[List[Dict[str, str]]] = None,
+) -> str:
+    """Hyperlink mentions of `recommended_names` in `html` using the canonical
+    product URL from the DB. Word-boundary regex, not substring. All
+    occurrences, not just first. Skips matches already inside an <a> tag.
+
+    Authoritative source is `recommended_names` (what the LLM chose to
+    recommend), not a blanket scan of the full products table. This is what
+    prevents 'Spot Corrector' from hijacking the word 'spot' in 'dark spots'.
+
+    Safe-guards:
+    - Skip empty/whitespace-only names
+    - Skip single-word common tokens (length < 4 chars) — too generic even
+      if the LLM emitted them; these are always fallback cases
+    - Never double-wrap: skip any match whose position is inside <a>...</a>
+    """
+    if not html or not brand or not recommended_names:
+        return html
+    if products is None:
+        products = _get_brand_products(brand, limit=200)
+    if not products:
+        return html
+
+    by_name = {p["name"].lower(): p for p in products if p.get("name") and p.get("url")}
+
+    for rec in recommended_names:
+        name = (rec or "").strip()
+        if not name:
+            continue
+        canonical = by_name.get(name.lower())
+        if not canonical:
+            # fuzzy contains: recommended name is a substring of a DB name or vice versa
+            for k, p in by_name.items():
+                if name.lower() in k or k in name.lower():
+                    canonical = p; break
+        if not canonical:
+            continue
+        # IMPORTANT: match on the LLM's emitted name (what's in the answer
+        # text), not the DB canonical (which is often a long SKU name the
+        # LLM would never write verbatim). The DB canonical only supplies
+        # the URL.
+        display = name
+        url = canonical["url"]
+        # Anchor-text policy (seo_policy.is_acceptable_anchor_text):
+        # require >= 2 meaningful words AND not all category words. So
+        # "sunscreen" / "face wash" are skipped; "vitamin c serum",
+        # "haldi turmeric sunscreen", full product names pass.
+        try:
+            from pipeline.seo_policy import is_acceptable_anchor_text as _ok
+            if not _ok(display):
+                continue
+        except Exception:
+            if len(display.split()) < 2:
+                continue
+
+        pattern = re.compile(rf"\b{re.escape(display)}\b", re.IGNORECASE)
+
+        def _replace(match, _url=url, _display=display):
+            # skip if already inside an <a>...</a>
+            start = match.start()
+            preceding = html[max(0, start - 250):start]
+            last_open = preceding.rfind("<a ")
+            last_close = preceding.rfind("</a>")
+            if last_open != -1 and last_open > last_close:
+                return match.group(0)
+            return f'<a href="{_url}" target="_blank" rel="noopener">{match.group(0)}</a>'
+
+        html = pattern.sub(_replace, html)
+
+    return html
+
+
+def post_process_answer(
+    result: Dict[str, Any],
+    brand: str,
+    research_id: Optional[int] = None,
+) -> Dict[str, Any]:
     """Post-process a generated answer:
     1. Replace invented product URLs with real ones from DB
-    2. Flag ingredient conflicts (our brand sells an ingredient we warned against)
+    2. Hyperlink products the LLM said it recommended (products_recommended)
+    3. Flag ingredient conflicts (our brand sells an ingredient we warned against)
+    4. Apply SEO referral-link policy
+    5. Append Related Reading footer (only if research_id is provided)
 
     Returns the result dict with answer_html fixed and a 'product_flags' field added.
     """
@@ -487,14 +667,18 @@ def post_process_answer(result: Dict[str, Any], brand: str) -> Dict[str, Any]:
     domain = brand_domains.get(brand, "")
 
     if domain:
-        # Match links to the brand's domain
+        # Match links to the brand's domain. Uses `.+?` + DOTALL so anchors
+        # whose inner content contains nested tags (<strong>, <em>, etc.) are
+        # still matched — `[^<]+` silently missed these and caused 4 Purplle
+        # links to survive an earlier scrub (see mistakes log 2026-04-23).
         link_pattern = re.compile(
-            rf'<a\s+[^>]*href="(https?://(?:www\.)?{re.escape(domain)}[^"]*)"[^>]*>([^<]+)</a>',
-            re.IGNORECASE,
+            rf'<a\s+[^>]*href="(https?://(?:www\.)?{re.escape(domain)}[^"]*)"[^>]*>(.+?)</a>',
+            re.IGNORECASE | re.DOTALL,
         )
         def replace_link(match):
             old_url = match.group(1)
-            link_text = match.group(2)
+            inner_html = match.group(2)
+            link_text = re.sub(r"<[^>]+>", " ", inner_html).strip()
             # Try to find a real product matching the link text
             product = _find_best_product(link_text, products)
             if product and product["url"]:
@@ -503,7 +687,112 @@ def post_process_answer(result: Dict[str, Any], brand: str) -> Dict[str, Any]:
 
         answer_html = link_pattern.sub(replace_link, answer_html)
 
-    # ── Step 2: Ingredient conflict check ──
+    # ── Step 1.5: Scrub denylisted outbound hrefs only ──
+    # Marketplaces and competitor-brand retailers get rewritten (if anchor
+    # matches a Honasa product) or the anchor stripped. Everything else —
+    # including legitimate citations (Cleveland Clinic, DermNet, PubMed,
+    # dermatologist blogs, news, etc.) — is left alone.
+    DENY_HOSTS = {
+        # Marketplaces / retailers
+        "purplle.com", "nykaa.com", "amazon.in", "amazon.com", "flipkart.com",
+        "meesho.com", "ajio.com", "myntra.com", "smytten.com", "parcos.com",
+        "oteria.com", "tira.com", "tirabeauty.com", "1mg.com", "tatacliq.com",
+        "firstcry.com", "shopify.com",
+        # Competitor brand storefronts
+        "plumgoodness.com", "beminimalist.co", "dotandkey.com", "mcaffeine.com",
+        "wowskinscience.com", "wowskinscienceindia.com", "cetaphil.com",
+        "cetaphil.in", "neutrogena.com", "neutrogena.in", "nivea.in",
+        "nivea.com", "laroche-posay.com", "laroche-posay.in", "cerave.com",
+        "cerave.in", "maybelline.com", "maybelline.in", "olay.com",
+        "olay.in", "ponds.com", "foxtale.in", "sironasafely.com",
+        "theordinary.com", "deciem.com", "garnier.in", "garnier.com",
+        "lakmeindia.com", "biotique.com", "loreal.com", "lorealparisusa.com",
+        "beardo.in", "themancompany.com", "ustraa.com", "thefaceshop.in",
+        "thefaceshop.com", "innisfree.com",
+    }
+    def _host_denied(host: str) -> bool:
+        h = host.lower()
+        if h.startswith("www."):
+            h = h[4:]
+        if h in DENY_HOSTS:
+            return True
+        for bad in DENY_HOSTS:
+            if h.endswith("." + bad):
+                return True
+        return False
+
+    def _sanitize_href(match: re.Match) -> str:
+        full = match.group(0)
+        url = match.group(1)
+        inner_html = match.group(2)
+        # Anchor inner content may contain nested tags (<strong>, <em>, <br>);
+        # strip them for product matching but return the original inner_html
+        # (with formatting preserved) when we drop the anchor.
+        text = re.sub(r"<[^>]+>", " ", inner_html).strip()
+        host_match = re.match(r'https?://([^/]+)', url, re.IGNORECASE)
+        if not host_match:
+            return full
+        host = host_match.group(1)
+        if not _host_denied(host):
+            return full  # legit citation — keep
+        # Denied — try to rewrite to matching Honasa product
+        product = _find_best_product(text, products)
+        if product and product.get("url"):
+            return full.replace(url, product["url"])
+        # No product match: drop the anchor but keep visible text (with tags)
+        return inner_html
+
+    def _sanitize_markdown_link(match: re.Match) -> str:
+        text = match.group(1)
+        url = match.group(2)
+        host_match = re.match(r'https?://([^/\)]+)', url, re.IGNORECASE)
+        if not host_match:
+            return match.group(0)
+        host = host_match.group(1)
+        if not _host_denied(host):
+            return match.group(0)
+        product = _find_best_product(text, products)
+        if product and product.get("url"):
+            return f"[{text}]({product['url']})"
+        return text
+
+    # DOTALL + `.+?` so anchors with nested tags (<strong>, <em>, line breaks)
+    # are matched — `[^<]+` previously missed these; see mistakes log 2026-04-23.
+    answer_html = re.sub(
+        r'<a\s+[^>]*href="(https?://[^"]+)"[^>]*>(.+?)</a>',
+        _sanitize_href, answer_html, flags=re.IGNORECASE | re.DOTALL,
+    )
+    answer_html = re.sub(
+        r'\[([^\]]+)\]\((https?://[^)]+)\)',
+        _sanitize_markdown_link, answer_html,
+    )
+
+    # ── Step 2: Hyperlink products_recommended via word-boundary regex ──
+    recommended = result.get("products_recommended") or []
+    if recommended and isinstance(recommended, list):
+        answer_html = link_recommended_products(answer_html, brand, recommended, products)
+
+    # ── Step 2.5: Competitor-SKU scrub ──
+    # Drops third-party branded product mentions (Episoft AC, Cetaphil, etc.)
+    # that slipped past the prompt constraint. LLM-based — no blocklist to
+    # maintain. Runs BEFORE bolding so we don't bold a competitor's price
+    # that's about to be generalised.
+    try:
+        from blog.step2_evaluate_formatting.evaluate_formatting import redact_competitor_mentions
+        answer_html = redact_competitor_mentions(answer_html)
+    except Exception:
+        pass
+
+    # ── Step 2.6: Deterministic regex bolding ──
+    # Strips LLM's inconsistent <strong>/<b> choices and re-applies bolding to
+    # a fixed pattern set (stats, SPF, prices, durations). Stable density.
+    try:
+        from blog.step2_evaluate_formatting.evaluate_formatting import apply_deterministic_bolding
+        answer_html = apply_deterministic_bolding(answer_html)
+    except Exception:
+        pass
+
+    # ── Step 3: Ingredient conflict check ──
     warned = _extract_warned_ingredients(answer_html)
     # Build set of ingredients our brand actually sells
     our_ingredients = set()
@@ -525,6 +814,35 @@ def post_process_answer(result: Dict[str, Any], brand: str) -> Dict[str, Any]:
                 })
                 break
 
+    # ── Step 3.5: SEO referral-link policy ──
+    # Cap external (non-own-brand) anchors to ONE per page and add
+    # rel="nofollow noopener". Internal brand links pass through. Same
+    # rule the retroactive scrub uses, applied at generation so future
+    # answers are clean by construction.
+    try:
+        from pipeline.seo_policy import enforce_referral_policy
+        answer_html, _ = enforce_referral_policy(answer_html)
+    except Exception as _e:
+        print(f"  [referral-policy] skipped: {_e}")
+
+    # ── Step 3.6: Related-reading footer ──
+    # Append up to 3 internal links to topically-related published pages.
+    # Idempotent (re-runs replace the block) so freshly published siblings
+    # auto-percolate into older answers via the retroactive script.
+    if research_id:
+        try:
+            from pipeline.step5_generate_answer.generate_related_reading import append_related_reading
+            import sqlite3 as _sqlite3
+            from pathlib import Path as _Path
+            _db = _Path(__file__).resolve().parent / "data" / "bpc_pipeline.db"
+            _conn = _sqlite3.connect(_db)
+            answer_html, _ = append_related_reading(
+                answer_html, _conn, research_id, brand, count=3,
+            )
+            _conn.close()
+        except Exception as _e:
+            print(f"  [related-reading] skipped: {_e}")
+
     result["answer"] = answer_html
     if conflicts:
         result["product_flags"] = {
@@ -532,7 +850,81 @@ def post_process_answer(result: Dict[str, Any], brand: str) -> Dict[str, Any]:
             "action": "Review: answer warns against ingredients present in our product catalog",
         }
 
+    # ── Step 4: Output invariants (guard against silent regressions) ──
+    invariant_issues = check_answer_invariants(answer_html)
+    if invariant_issues:
+        print(f"  [invariant] {len(invariant_issues)} issue(s) on answer: {invariant_issues}")
+        result.setdefault("product_flags", {})["invariant_issues"] = invariant_issues
+
     return result
+
+
+_BRAND_OWN_DOMAINS = {
+    "mamaearth.in", "drsheths.com", "thedermaco.com", "aqualogica.in",
+    "bblunt.com", "honasa.com",
+}
+
+
+def check_answer_invariants(answer_html: str) -> list:
+    """Cheap, non-destructive post-generation check. Returns a list of issue
+    strings. Empty list = pass. Used as a guard-rail so future regressions
+    (like the 2026-04-23 over-scrub) show up as visible flags rather than
+    silently shipping degraded answers.
+
+    Checks:
+      - at least one external citation link (<a href="http...">) is present
+      - no denylisted marketplace/competitor host appears in any href
+      - product-link anchors point to own Honasa domains (no marketplace rewrite
+        leaked through)
+    """
+    issues: list = []
+    if not answer_html:
+        return ["empty_html"]
+
+    hrefs = re.findall(r'href="(https?://[^"]+)"', answer_html, re.IGNORECASE)
+    if not hrefs:
+        issues.append("no_external_links")
+        return issues
+
+    # Denylist referenced at top-level DENY_HOSTS constant style: pull from
+    # the local scrubber's list so both stay in sync.
+    DENY = {
+        "purplle.com", "nykaa.com", "amazon.in", "amazon.com", "flipkart.com",
+        "meesho.com", "ajio.com", "myntra.com", "smytten.com", "parcos.com",
+        "oteria.com", "tira.com", "tirabeauty.com", "tatacliq.com",
+        "firstcry.com", "shopify.com",
+        "plumgoodness.com", "beminimalist.co", "dotandkey.com", "mcaffeine.com",
+        "wowskinscience.com", "wowskinscienceindia.com", "cetaphil.com",
+        "cetaphil.in", "neutrogena.com", "neutrogena.in", "nivea.in",
+        "nivea.com", "laroche-posay.com", "cerave.com", "maybelline.com",
+        "olay.com", "ponds.com", "foxtale.in", "sironasafely.com",
+        "theordinary.com", "deciem.com", "garnier.in", "garnier.com",
+        "lakmeindia.com", "biotique.com", "loreal.com", "beardo.in",
+        "themancompany.com", "ustraa.com", "thefaceshop.in", "thefaceshop.com",
+        "innisfree.com",
+    }
+
+    def norm_host(u: str) -> str:
+        m = re.match(r"https?://([^/]+)", u, re.IGNORECASE)
+        if not m:
+            return ""
+        h = m.group(1).lower()
+        return h[4:] if h.startswith("www.") else h
+
+    bad = []
+    for u in hrefs:
+        h = norm_host(u)
+        if h in DENY or any(h.endswith("." + d) for d in DENY):
+            bad.append(h)
+    if bad:
+        issues.append(f"denylisted_hosts: {sorted(set(bad))}")
+
+    # Non-denylist external citations count
+    external_citations = [u for u in hrefs if norm_host(u) and not any(norm_host(u) == d or norm_host(u).endswith("." + d) for d in DENY) and norm_host(u) not in _BRAND_OWN_DOMAINS]
+    if len(external_citations) < 1:
+        issues.append("no_citation_links")
+
+    return issues
 
 
 def fetch_slots(conn: sqlite3.Connection, slot_id: Optional[str], limit: int) -> List[sqlite3.Row]:
