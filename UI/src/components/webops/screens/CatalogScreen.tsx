@@ -566,11 +566,47 @@ function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () =>
 
 // ─── Metafields tab ───────────────────────────────────────────────────────────
 
+type MetafieldRegistryRow = {
+  namespace: string;
+  key: string;
+  owner: string;
+  label?: string;
+};
+
 function MetafieldsTab({ product, onRefresh }: { product: Product; onRefresh: () => void }) {
   const [filling, setFilling]     = useState(false);
   const [rerunning, setRerunning] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
-  const keys = Object.keys(product.metafields);
+  const [registryKeys, setRegistryKeys] = useState<Set<string>>(new Set());
+
+  // Fetch the registry so we can render expected-but-empty rows alongside
+  // the metafields actually present on this product. Without this, an
+  // unfilled metafield is invisible — user can't tell why fill rate < 100%.
+  useEffect(() => {
+    let cancelled = false;
+    wapi<{ rows: MetafieldRegistryRow[] }>('/api/metafields/registry')
+      .then(res => {
+        if (cancelled) return;
+        const productOwnerKeys = (res.rows ?? [])
+          .filter(r => r.owner === 'product')
+          .map(r => `${r.namespace}.${r.key}`);
+        setRegistryKeys(new Set(productOwnerKeys));
+      })
+      .catch(() => { /* fall back to product-only keys */ });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Union: registry-defined keys + keys actually present on the product.
+  // Sort: present-and-non-empty first, then expected-but-empty, then any
+  // unknown extras (e.g. shopify--discovery--*) last.
+  const productKeys = new Set(Object.keys(product.metafields));
+  const allKeys = Array.from(new Set<string>([...registryKeys, ...productKeys])).sort((a, b) => {
+    const aFilled = product.metafields[a]?.value != null && product.metafields[a]?.value !== '';
+    const bFilled = product.metafields[b]?.value != null && product.metafields[b]?.value !== '';
+    if (aFilled !== bFilled) return aFilled ? -1 : 1;
+    return a.localeCompare(b);
+  });
+  const keys = allKeys;
 
   async function handleFillEmpty() {
     setFilling(true); setActionMsg(null);
@@ -1089,6 +1125,19 @@ function bucketForTimestamp(ts: string): { key: string; label: string; order: nu
   return { key: 'older', label: 'Older', order: 4 };
 }
 
+type ActivityFieldType = 'all' | 'title' | 'description' | 'seo' | 'metafield' | 'image' | 'variant';
+
+function categoriseField(e: AuditEntry): ActivityFieldType {
+  const f = (e.field ?? '').toLowerCase();
+  if (e.entityType === 'image' || f === 'alttext') return 'image';
+  if (e.entityType === 'variant' || f.startsWith('variant:')) return 'variant';
+  if (f === 'title') return 'title';
+  if (f === 'descriptionhtml' || f === 'description') return 'description';
+  if (f === 'seotitle' || f === 'seodescription' || f.startsWith('global.title_tag') || f.startsWith('global.description_tag')) return 'seo';
+  if (f.includes('.')) return 'metafield'; // custom.x, shopify.x, etc.
+  return 'metafield';
+}
+
 function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: string; onRefresh: () => void }) {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [rollbacks, setRollbacks] = useState<RollbackSnapshot[]>([]);
@@ -1096,6 +1145,9 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
   const [filter, setFilter] = useState<ActivityFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<ActivityFieldType>('all');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkReverting, setBulkReverting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1147,15 +1199,57 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
 
   if (loading) return <div className="py-8 text-center text-sm text-editorial-muted">Loading activity…</div>;
 
-  // Apply filter chips
+  // Apply filter chips + type filter
   const filtered = entries.filter(e => {
-    if (filter === 'all') return true;
-    if (filter === 'shopify') return !!e.shopifyApplied;
-    if (filter === 'approved') return e.action === 'suggestion_approved' || e.action === 'suggestion_applied';
-    if (filter === 'rejected') return e.action === 'suggestion_rejected';
-    if (filter === 'failed') return e.status === 'failure' || (e.action === 'suggestion_applied' && !e.shopifyApplied);
+    // Status chip
+    if (filter === 'shopify' && !e.shopifyApplied) return false;
+    if (filter === 'approved' && !(e.action === 'suggestion_approved' || e.action === 'suggestion_applied')) return false;
+    if (filter === 'rejected' && e.action !== 'suggestion_rejected') return false;
+    if (filter === 'failed' && !(e.status === 'failure' || (e.action === 'suggestion_applied' && !e.shopifyApplied))) return false;
+    // Type filter
+    if (typeFilter !== 'all' && categoriseField(e) !== typeFilter) return false;
     return true;
   });
+
+  // Multiselect bulk revert: only over rows that have a rollback snapshot
+  const selectableRevertable = filtered.filter(e => rollbackByAuditId.has(e.id));
+  const allSelectableSelected = selectableRevertable.length > 0 && selectableRevertable.every(e => selected.has(e.id));
+
+  function toggleSelect(id: string) {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+  function toggleSelectAll() {
+    if (allSelectableSelected) setSelected(new Set());
+    else setSelected(new Set(selectableRevertable.map(e => e.id)));
+  }
+
+  async function bulkRevert() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    if (!confirm(`Revert ${ids.length} change${ids.length !== 1 ? 's' : ''} back to previous values?`)) return;
+    setBulkReverting(true);
+    try {
+      for (const id of ids) {
+        const rb = rollbackByAuditId.get(id);
+        if (!rb) continue;
+        try {
+          await wapi('/api/approvals/rollback', {
+            method: 'POST',
+            body: JSON.stringify({ rollbackId: rb.id, brand, actor: 'ui' }),
+          });
+        } catch (e) {
+          console.error('bulk revert failed for', id, e);
+        }
+      }
+      setSelected(new Set());
+      await load();
+      onRefresh();
+    } finally { setBulkReverting(false); }
+  }
 
   // Group filtered entries by date bucket. Order preserved within each bucket
   // (already sorted desc by load).
@@ -1187,8 +1281,8 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
         </button>
       </div>
 
-      {/* Filter chips */}
-      <div className="flex flex-wrap gap-1.5 mb-3">
+      {/* Filter chips + type dropdown + bulk-revert */}
+      <div className="flex flex-wrap items-center gap-1.5 mb-3">
         {filterChips.map(c => (
           <button key={c.id}
             onClick={() => setFilter(c.id)}
@@ -1200,7 +1294,45 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
             {c.label} <span className={filter === c.id ? 'text-white/70' : 'text-editorial-muted/60'}>({c.count})</span>
           </button>
         ))}
+        <div className="ml-2 flex items-center gap-1.5">
+          <label className="text-2xs uppercase tracking-wider text-editorial-muted">Type</label>
+          <select
+            value={typeFilter}
+            onChange={e => setTypeFilter(e.target.value as ActivityFieldType)}
+            className="text-xs border border-cream-border rounded px-2 py-1 bg-white text-navy">
+            <option value="all">All</option>
+            <option value="title">Title</option>
+            <option value="description">Description</option>
+            <option value="seo">SEO meta</option>
+            <option value="metafield">Metafield</option>
+            <option value="image">Image</option>
+            <option value="variant">Variant</option>
+          </select>
+        </div>
+        {selected.size > 0 && (
+          <button
+            onClick={bulkRevert}
+            disabled={bulkReverting}
+            className="ml-auto text-xs flex items-center gap-1 bg-rust text-white px-3 py-1 rounded hover:bg-rust-dark disabled:opacity-60">
+            {bulkReverting ? <Loader2 size={11} className="animate-spin" /> : <ArrowLeft size={11} />}
+            Revert {selected.size} selected
+          </button>
+        )}
       </div>
+
+      {selectableRevertable.length > 0 && (
+        <div className="flex items-center gap-2 mb-2 px-1">
+          <input
+            type="checkbox"
+            checked={allSelectableSelected}
+            onChange={toggleSelectAll}
+            className="cursor-pointer"
+          />
+          <span className="text-2xs text-editorial-muted">
+            Select all revertable ({selectableRevertable.length})
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="mb-3 px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-center gap-2">
@@ -1235,6 +1367,18 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
               return (
                 <div key={e.id} className={`px-4 py-3 hover:bg-cream-dark/20 transition-colors ${acting === rb?.id ? 'opacity-50' : ''}`}>
                   <div className="flex items-start gap-3">
+                    {/* Select checkbox (only for revertable rows) */}
+                    {rb ? (
+                      <input
+                        type="checkbox"
+                        checked={selected.has(e.id)}
+                        onChange={() => toggleSelect(e.id)}
+                        className="mt-0.5 cursor-pointer shrink-0"
+                      />
+                    ) : (
+                      <span className="w-3 shrink-0" /> /* spacer to keep alignment */
+                    )}
+
                     {/* Time gutter */}
                     <div className="text-2xs text-editorial-muted/50 w-24 shrink-0 pt-0.5 font-mono">
                       {new Date(e.timestamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
