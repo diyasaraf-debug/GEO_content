@@ -24,7 +24,8 @@ from __future__ import annotations
 import base64
 import os
 import sqlite3
-from typing import Optional
+import functools
+from typing import List, Optional
 
 import requests
 
@@ -75,6 +76,69 @@ def _upload_media(image_b64: str, filename: str) -> dict:
     return {"id": j.get("id"), "source_url": j.get("source_url", "")}
 
 
+@functools.lru_cache(maxsize=512)
+def _resolve_wp_tag_id(name: str) -> Optional[int]:
+    """Look up a WP tag by name; create it if missing. Returns the WP tag id
+    or None on failure. Cached so a repeating concern/ingredient doesn't
+    re-hit the API for every FAQ.
+
+    Used by publish_mamaearth_answer / publish_mamaearth_blog to convert a
+    research entity / sub_entity name (e.g. "Niacinamide", "Acne",
+    "Pigmentation", "Sunscreen") into the WP tag id the REST API expects."""
+    name_clean = (name or "").strip()
+    if not name_clean:
+        return None
+    headers = _auth_header()
+    if not headers:
+        return None
+    # Search existing first
+    try:
+        r = requests.get(
+            f"{_wp_base()}/wp-json/wp/v2/tags",
+            headers=headers,
+            params={"search": name_clean, "per_page": 20},
+            timeout=15,
+        )
+        if r.status_code == 200:
+            for t in r.json():
+                if t.get("name", "").strip().lower() == name_clean.lower():
+                    return int(t["id"])
+    except Exception:
+        pass
+    # Not found — create
+    try:
+        create_headers = dict(headers)
+        create_headers["Content-Type"] = "application/json"
+        r = requests.post(
+            f"{_wp_base()}/wp-json/wp/v2/tags",
+            headers=create_headers,
+            json={"name": name_clean},
+            timeout=15,
+        )
+        if r.status_code in (200, 201):
+            return int(r.json()["id"])
+    except Exception:
+        pass
+    return None
+
+
+def _resolve_tag_ids_for_answer(conn, answer_id: int) -> List[int]:
+    """Pull research.entity + research.sub_entity for an answer and resolve
+    them to WP tag ids (concern/ingredient tags). Returns [] if neither is
+    available — caller falls back to WP_MAMAEARTH_DEFAULT_TAG_IDS."""
+    row = conn.execute(
+        """SELECT r.entity, r.sub_entity
+           FROM answers a
+           JOIN research r ON r.id = a.research_id
+           WHERE a.id = ?""",
+        (answer_id,),
+    ).fetchone()
+    if not row:
+        return []
+    names = [n for n in (row[0], row[1]) if n and str(n).strip()]
+    return [tid for tid in (_resolve_wp_tag_id(n) for n in names) if tid]
+
+
 def _find_post_by_slug(slug: str) -> Optional[dict]:
     """Return existing WP post with this exact slug, if any. Returns None otherwise.
     Checks all statuses (publish, draft, private, pending) so we don't collide
@@ -108,6 +172,7 @@ def _create_post(
     yoast_focus_keyword: str = "",
     yoast_meta_title: str = "",
     yoast_meta_description: str = "",
+    tag_ids: Optional[List[int]] = None,
 ) -> dict:
     """Create (or update-in-place) a WP post. Idempotent: if a post with this
     slug already exists, we PATCH it rather than POSTing a new one. Prevents
@@ -150,14 +215,18 @@ def _create_post(
             payload["categories"] = [int(category_id)]
         except ValueError:
             pass
-    # Tags: comma-separated list of WP tag IDs. Without this env var, posts
-    # ship with no tags assigned (which Yoast/SEO scores penalise).
-    tag_ids_raw = os.environ.get("WP_MAMAEARTH_DEFAULT_TAG_IDS", "").strip()
-    if tag_ids_raw:
-        try:
-            payload["tags"] = [int(x.strip()) for x in tag_ids_raw.split(",") if x.strip()]
-        except ValueError:
-            pass
+    # Tags: per-FAQ resolved from research entity/sub_entity (concern or
+    # ingredient). Falls back to WP_MAMAEARTH_DEFAULT_TAG_IDS env var if
+    # the caller didn't supply tag_ids.
+    if tag_ids:
+        payload["tags"] = list(tag_ids)
+    else:
+        tag_ids_raw = os.environ.get("WP_MAMAEARTH_DEFAULT_TAG_IDS", "").strip()
+        if tag_ids_raw:
+            try:
+                payload["tags"] = [int(x.strip()) for x in tag_ids_raw.split(",") if x.strip()]
+            except ValueError:
+                pass
 
     # Idempotency: if a post already exists at this exact slug, update in place.
     existing = _find_post_by_slug(slug) if slug else None
@@ -434,11 +503,16 @@ def publish_mamaearth_answer(conn: sqlite3.Connection, answer_id: int) -> dict:
     yoast_title = answer.get("meta_title") or title
     yoast_desc = answer.get("meta_description") or ""
 
+    # Per-FAQ tags from research entity/sub_entity (concern or ingredient).
+    # E.g. entity="Sunscreen", sub_entity="Oily skin" -> two WP tags.
+    tag_ids = _resolve_tag_ids_for_answer(conn, answer_id)
+
     res = _create_post(
         title=title, content=body, slug=slug, status="publish",
         yoast_focus_keyword=yoast_kw,
         yoast_meta_title=yoast_title,
         yoast_meta_description=yoast_desc,
+        tag_ids=tag_ids,
     )
     post_id = str(res["id"])
     url = res.get("link") or (f"{_wp_base()}/{res['slug']}" if res.get("slug") else "")
