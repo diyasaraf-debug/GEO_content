@@ -366,7 +366,7 @@ function ProductDetail({ product, fillRate, onBack, onRefresh, brand }: {
       {activeTab === 'content'     && <ContentTab product={product} onRefresh={onRefresh} />}
       {activeTab === 'metafields'  && <MetafieldsTab product={product} onRefresh={onRefresh} />}
       {activeTab === 'images'      && <ImagesTab product={product} onRefresh={onRefresh} />}
-      {activeTab === 'variants'    && <VariantsTab product={product} onRefresh={onRefresh} />}
+      {activeTab === 'variants'    && <VariantsTab product={product} brand={brand} onRefresh={onRefresh} />}
       {activeTab === 'collections' && <CollectionsTab product={product} brand={brand} onRefresh={onRefresh} />}
       {activeTab === 'activity'    && <ActivityTab product={product} brand={brand} onRefresh={onRefresh} />}
     </div>
@@ -607,7 +607,7 @@ function MetafieldsTab({ product, onRefresh }: { product: Product; onRefresh: ()
   return (
     <div>
       <div className="rounded border border-cream-border overflow-hidden bg-white">
-        <div className="grid grid-cols-[180px_1fr_90px_60px] gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border">
+        <div className="grid grid-cols-[280px_1fr_90px_60px] gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border">
           {['Field', 'Value', 'Stability', 'Status'].map(h => (
             <span key={h} className="text-2xs font-semibold text-editorial-muted uppercase tracking-wider">{h}</span>
           ))}
@@ -615,11 +615,12 @@ function MetafieldsTab({ product, onRefresh }: { product: Product; onRefresh: ()
         {keys.map((k, i) => {
           const mf = product.metafields[k];
           const hasValue = mf?.value != null && mf.value !== '';
+          const fullVal = hasValue ? String(mf!.value) : '';
           return (
-            <div key={k} className={`grid grid-cols-[180px_1fr_90px_60px] gap-3 px-4 py-3 items-center hover:bg-cream-dark/30 transition-colors ${i < keys.length - 1 ? 'border-b border-cream-border/60' : ''}`}>
-              <span className="text-xs font-mono text-editorial-muted truncate">{k}</span>
-              <span className={`text-sm truncate ${hasValue ? 'text-navy' : 'text-editorial-muted/40 italic'}`}>
-                {hasValue ? String(mf!.value).slice(0, 80) : '—'}
+            <div key={k} className={`grid grid-cols-[280px_1fr_90px_60px] gap-3 px-4 py-3 items-start hover:bg-cream-dark/30 transition-colors ${i < keys.length - 1 ? 'border-b border-cream-border/60' : ''}`}>
+              <span className="text-xs font-mono text-editorial-muted break-all" title={k}>{k}</span>
+              <span className={`text-sm break-words ${hasValue ? 'text-navy' : 'text-editorial-muted/40 italic'}`} title={fullVal}>
+                {hasValue ? fullVal : '—'}
               </span>
               <StabilityBadge type="periodic" />
               <StatusIcon status={hasValue ? 'ok' : 'empty'} />
@@ -705,7 +706,7 @@ function ImagesTab({ product, onRefresh }: { product: Product; onRefresh: () => 
 
 // ─── Variants tab ─────────────────────────────────────────────────────────────
 
-function VariantsTab({ product, onRefresh }: { product: Product; onRefresh: () => void }) {
+function VariantsTab({ product, brand, onRefresh }: { product: Product; brand: string; onRefresh: () => void }) {
   const [fixing, setFixing]       = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
