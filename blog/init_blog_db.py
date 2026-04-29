@@ -57,6 +57,14 @@ _MIGRATIONS = [
     "ALTER TABLE blog_posts ADD COLUMN shopify_article_id_en TEXT",
     "ALTER TABLE blog_posts ADD COLUMN shopify_article_id_hinglish TEXT",
     "ALTER TABLE blog_posts ADD COLUMN shopify_article_id_hindi TEXT",
+    # Languages beyond en/hi/hinglish are stored as a single JSON blob
+    # keyed by language code (e.g. ta, bn). Schema stays narrow; new
+    # languages don't need a DDL change. Shape:
+    #   {"ta": {"blog_html": "...", "meta_title": "...",
+    #           "meta_description": "...", "faqs_json": "[...]",
+    #           "schema_jsonld": "...", "published_url": "...",
+    #           "shopify_article_id": "..."}, "bn": {...}}
+    "ALTER TABLE blog_posts ADD COLUMN extra_translations_json TEXT DEFAULT '{}'",
 ]
 
 

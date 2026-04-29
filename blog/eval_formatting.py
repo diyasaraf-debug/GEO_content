@@ -45,6 +45,10 @@ class EvalResult:
 # the "everything bold" problem kicks in and the page looks like visual noise.
 DEFAULT_MAX_BOLD_DENSITY = 0.15
 
+# Minimum word count. Prompt asks for 1000-2000 words; we gate at 800 to reject
+# pathologically short output without rejecting borderline-acceptable runs.
+DEFAULT_MIN_WORDS = 800
+
 
 def _count_words(text: str) -> int:
     return len(re.findall(r"\b\w+\b", text))
@@ -132,6 +136,7 @@ def _check_table_structure(html: str) -> List[str]:
 def evaluate_blog_html(
     html: str,
     max_bold_density: float = DEFAULT_MAX_BOLD_DENSITY,
+    min_words: int = DEFAULT_MIN_WORDS,
 ) -> EvalResult:
     """Run all formatting checks against the HTML. Returns an EvalResult
     where `passed` is False if any hard check failed."""
@@ -140,6 +145,13 @@ def evaluate_blog_html(
     if not html or not html.strip():
         result.fail("empty HTML")
         return result
+
+    total_words = _count_words(_strip_tags(html))
+    if total_words < min_words:
+        result.fail(
+            f"word count {total_words} below {min_words} minimum — blog is too short,"
+            f" prompt asks for 1000-2000 words"
+        )
 
     density = _bold_density(html)
     if density > max_bold_density:
@@ -169,6 +181,209 @@ def evaluate_blog_html(
 # ---------------------------------------------------------------------------
 # Post-processor: last-resort fixer if LLM retries still fail the evaluator.
 # ---------------------------------------------------------------------------
+
+
+def apply_deterministic_bolding(html: str) -> str:
+    """Normalise <strong>/<b> to a deterministic regex-based ruleset.
+
+    Strategy: unwrap every existing <strong>/<b> in the LLM output (so the
+    LLM's inconsistent bolding choices don't win), then re-apply bolding to
+    a fixed set of value-dense patterns. Produces stable density across all
+    generated content, solving the "some blogs at 5%, others at 24%" problem.
+
+    Applied both at FAQ answer generation (generate_answers.post_process_answer)
+    and at blog publish (blog/publish_blog._sanitize_body_html) so new + old
+    content converge on the same rules.
+
+    Patterns bolded:
+      - Percentages (98%, 0.5%)
+      - SPF ratings (SPF 50, SPF50)
+      - PA ratings (PA++, PA++++)
+      - ₹ / Rs prices (₹499, Rs. 1,200)
+      - Time durations (4 weeks, 2-3 months, 12 hours)
+      - Concentrations w/ ingredient (2% niacinamide, 10% vitamin C)
+    """
+    if not html:
+        return html
+
+    # 1) Unwrap every LLM-applied <strong>/<b>. Keep the inner content intact.
+    html = re.sub(
+        r"<(strong|b)\b[^>]*>(.*?)</\1>",
+        r"\2",
+        html,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    def _is_skippable_context(html_: str, start: int) -> bool:
+        """True if the match at `start` sits inside a context we shouldn't
+        re-wrap: already-open <strong>, <a>, heading, <script>, <style>,
+        an HTML comment, or mid-attribute (unclosed opening tag).
+
+        Critically: skips <script>/<style> — wrapping a number+% that appears
+        inside JS (e.g. `calc(25% - 20px)`, `moneyFormat: '%E2%82%B9...'`)
+        breaks the inline script parsing, silently killing widgets like
+        Shopify Buy Button.
+        """
+        # For <script>, <style>, and <!-- -->, scan the ENTIRE prefix, not
+        # a 300-char window — these blocks can easily exceed that.
+        full_pre = html_[:start]
+        def _wide_inside(open_prefix: str, close_tag: str) -> bool:
+            lo = full_pre.rfind(open_prefix)
+            lc = full_pre.rfind(close_tag)
+            return lo != -1 and lo > lc
+        if _wide_inside("<script", "</script>"):
+            return True
+        if _wide_inside("<style", "</style>"):
+            return True
+        if _wide_inside("<!--", "-->"):
+            return True
+
+        preceding = html_[max(0, start - 300):start]
+        # Inside an open tag (attr value)
+        if preceding.rfind("<") > preceding.rfind(">"):
+            return True
+        def _inside(open_prefix: str, close_tag: str) -> bool:
+            lo = preceding.rfind(open_prefix)
+            lc = preceding.rfind(close_tag)
+            return lo != -1 and lo > lc
+        if _inside("<strong", "</strong>"):
+            return True
+        if _inside("<a ", "</a>"):
+            return True
+        for n in range(1, 7):
+            if _inside(f"<h{n}", f"</h{n}>"):
+                return True
+        return False
+
+    def _wrap_if_outside_tag(html_: str, pat: str, flags: int = 0) -> str:
+        def _repl(m):
+            if _is_skippable_context(html_, m.start()):
+                return m.group(0)
+            return f"<strong>{m.group(0)}</strong>"
+        return re.sub(pat, _repl, html_, flags=flags)
+
+    # 2) Apply patterns — concentration + ingredient FIRST so "2% niacinamide"
+    # claims the whole span before the bare percentage regex runs.
+    html = _wrap_if_outside_tag(
+        html,
+        r"\b\d+(?:\.\d+)?%\s*(?:concentration|niacinamide|retinol|salicylic\s+acid|glycolic\s+acid|azelaic\s+acid|hyaluronic\s+acid|vitamin\s*[ce]|ceramide|cica|centella|alpha\s+arbutin|kojic\s+acid|tranexamic\s+acid)",
+        re.IGNORECASE,
+    )
+    # Bare percentages — 2%, 0.5%
+    html = _wrap_if_outside_tag(html, r"\b\d+(?:\.\d+)?%")
+    # SPF ratings
+    html = _wrap_if_outside_tag(html, r"\bSPF\s*\d+\b", re.IGNORECASE)
+    # PA ratings — `+` is non-word so a trailing `\b` never fires; use a
+    # negative-lookahead to anchor the right edge without requiring a
+    # word↔non-word transition.
+    html = _wrap_if_outside_tag(html, r"\bPA\+{2,4}(?!\w)")
+    # Prices
+    html = _wrap_if_outside_tag(html, r"(?:₹|Rs\.?)\s*[\d,]+", re.IGNORECASE)
+    # Time durations
+    html = _wrap_if_outside_tag(
+        html,
+        r"\b\d+(?:\s*-\s*\d+)?\s*(?:weeks?|months?|days?|hours?|minutes?)\b",
+        re.IGNORECASE,
+    )
+
+    # Tidy: fuse or drop adjacent/nested wraps that slipped through.
+    html = re.sub(r"<strong>\s*<strong>", "<strong>", html)
+    html = re.sub(r"</strong>\s*</strong>", "</strong>", html)
+    html = re.sub(r"</strong>(\s*)<strong>", r"\1", html)
+    return html
+
+
+# ── Competitor / third-party SKU scrubber ─────────────────────────────────
+#
+# Blog research sources frequently cite third-party skincare SKUs ("Episoft AC
+# Moisturiser SPF 30", "La Shield Gel", "Cetaphil", etc.) as pharmacy/reference
+# baselines. The LLM weaves them into the editorial narrative — good for
+# credibility, bad for our own storefront. We run a semantic scrub at publish
+# time that identifies non-allowlisted product mentions and generalises them
+# to their category (e.g. "Episoft AC Moisturiser SPF 30" → "a pharmacy SPF 30
+# moisturiser").
+#
+# No hardcoded blocklist — Gemini already knows which brand names are
+# third-party. We just supply the allowlist (our cross-brand pool).
+
+_ALLOWED_BRANDS = ("Aqualogica", "Dr. Sheth's", "The Derma Co", "BBlunt", "Mamaearth")
+
+_COMPETITOR_SANITIZER_PROMPT = (
+    "You receive HTML from a brand blog/FAQ. The ONLY allowed branded "
+    "product references are from these brands: "
+    + ", ".join(_ALLOWED_BRANDS)
+    + ".\n\nIdentify every mention of a specific branded third-party skincare, "
+    "haircare, or cosmetic PRODUCT (e.g. 'Episoft AC Moisturiser SPF 30', "
+    "'La Shield Gel', 'Cetaphil', 'Minimalist Sunscreen', 'Foxtale', 'Plum', "
+    "'Re'equil', 'Dot & Key', 'Himalaya', 'Nivea', 'Olay', etc.) that is NOT "
+    "from an allowed brand.\n\n"
+    "For each such mention, produce a replacement that generalises it to its "
+    "category, preserving any specific technical attribute (SPF number, "
+    "texture, formulation) but dropping the brand name, product name, and "
+    "specific price. Examples:\n"
+    "  'Episoft AC Moisturiser SPF 30' -> 'a pharmacy SPF 30 moisturiser'\n"
+    "  'Acne UV SPF 50 Gel ₹926.40' -> 'a water-resistant SPF 50 gel sunscreen'\n"
+    "  'La Shield Fisico Sunscreen' -> 'a pharmacy mineral sunscreen'\n"
+    "  'Minimalist 10% Niacinamide Serum' -> 'a 10% niacinamide serum'\n"
+    "  'Cetaphil Gentle Cleanser' -> 'a gentle pharmacy cleanser'\n\n"
+    "Do NOT flag/replace: generic product categories, ingredient names, "
+    "clinical-study product references, expert names, publication names, "
+    "or any allowed-brand product.\n\n"
+    "Return JSON ONLY in this shape:\n"
+    "{\"replacements\": [{\"original\": \"...\", \"replacement\": \"...\"}]}\n"
+    "If nothing needs replacement, return {\"replacements\": []}."
+)
+
+
+def redact_competitor_mentions(html: str) -> str:
+    """Scrub third-party branded SKUs via a Gemini round-trip. Falls back to
+    the input unchanged on any error so a transient LLM failure doesn't block
+    publish. Idempotent — re-running is safe."""
+    if not html or not html.strip():
+        return html
+    try:
+        import json as _json
+        import google.generativeai as _genai
+        # Use the same credentials path as the rest of the pipeline. Lazy
+        # import from generate_answers so we share the configure step.
+        try:
+            from pipeline.generate.answers import configure_genai as _configure
+            _configure()
+        except Exception:
+            pass
+        from blog.generate_blog import MODEL as _MODEL
+        model = _genai.GenerativeModel(
+            _MODEL,
+            system_instruction=_COMPETITOR_SANITIZER_PROMPT,
+        )
+        resp = model.generate_content(
+            html,
+            generation_config=_genai.GenerationConfig(
+                temperature=0.0,
+                response_mime_type="application/json",
+            ),
+        )
+        text = (resp.text or "").strip()
+        if text.startswith("```"):
+            text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        data = _json.loads(text) if text else {}
+        replacements = data.get("replacements", []) if isinstance(data, dict) else []
+        if not replacements:
+            return html
+        out = html
+        # Apply longest-first so substrings don't clobber longer matches.
+        replacements.sort(key=lambda r: len(r.get("original", "")), reverse=True)
+        for r in replacements:
+            orig = r.get("original", "")
+            repl = r.get("replacement", "")
+            if orig and orig in out:
+                out = out.replace(orig, repl)
+        return out
+    except Exception as e:
+        # Silent fallback: don't block publish on a sanitizer hiccup.
+        import sys
+        print(f"[competitor-sanitizer] skipped ({e})", file=sys.stderr)
+        return html
 
 
 def strip_excess_bold(html: str, target_density: float = 0.10) -> str:

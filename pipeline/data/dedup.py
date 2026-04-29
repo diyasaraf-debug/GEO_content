@@ -17,7 +17,7 @@ ensure_dedup_schema):
   - dup_hit_count INTEGER NOT NULL DEFAULT 0  — bumped on every dup hit
 
 Usage:
-    from query_dedup import is_duplicate_query, store_embedding
+    from pipeline.data.dedup import is_duplicate_query, store_embedding
 
     dup_id = is_duplicate_query(conn, exact_user_question)
     if dup_id is not None:

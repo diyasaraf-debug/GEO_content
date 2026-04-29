@@ -320,9 +320,9 @@ def _trigger_answer_generation(query_row: dict, research_row: dict):
         try:
             import os, json as _json, sqlite3 as _sqlite3
             os.environ.setdefault("SERPER_API_KEY", "9b3a1c445b4f3315c07933e20613ed716c8b1318")
-            from generate_answers import generate_answer as _gen_answer, configure_genai as _configure
-            from research_sources import research_row_sources as _research_sources
-            from eval_pipeline import eval_answers as _eval_answers
+            from pipeline.generate.answers import generate_answer as _gen_answer, configure_genai as _configure
+            from pipeline.research.sources import research_row_sources as _research_sources
+            from pipeline.eval import eval_answers as _eval_answers
 
             _configure()
             db_conn = _sqlite3.connect("data/bpc_pipeline.db")
@@ -1168,7 +1168,7 @@ def trigger_scrape(body: ScrapeRequest):
             continue  # Skip failed sub, continue to next
 
         try:
-            from import_reddit_to_db import group_posts, upsert_posts
+            from pipeline.data.reddit_import import group_posts, upsert_posts
             raw_rows = json.loads(result.stdout)
             posts = group_posts(raw_rows, f"scrape_{scrape_time}")
             conn = get_db()
@@ -1191,7 +1191,7 @@ def trigger_scrape(body: ScrapeRequest):
         import threading
         def _classify_bg():
             try:
-                from cron_pipeline import job_classify, configure_genai as cron_configure
+                from pipeline.cron import job_classify, configure_genai as cron_configure
                 cron_configure()
                 bg_conn = sqlite3.connect("data/bpc_pipeline.db")
                 bg_conn.row_factory = sqlite3.Row
@@ -1244,7 +1244,7 @@ def get_subreddit_posts(name: str, limit: int = 20, offset: int = 0):
 @app.post("/api/answers/{answer_id}/publish")
 def publish_answer(answer_id: int):
     """Publish one approved FAQ answer to the brand's Shopify store."""
-    from publish_shopify import publish_one_answer
+    from pipeline.publish.shopify import publish_one_answer
     conn = get_db()
     try:
         result = publish_one_answer(conn, answer_id)
@@ -1279,7 +1279,7 @@ class BulkPublishRequest(BaseModel):
 @app.post("/api/answers/publish-bulk")
 def publish_answers_bulk(body: BulkPublishRequest):
     """Publish N approved FAQ answers. Stops on first 500-tier error; reports per-item status."""
-    from publish_shopify import publish_one_answer
+    from pipeline.publish.shopify import publish_one_answer
     conn = get_db()
     if body.ids:
         target_ids = body.ids

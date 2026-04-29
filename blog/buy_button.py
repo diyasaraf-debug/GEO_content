@@ -188,33 +188,39 @@ def generate_buy_button(brand: str, product_id: str, product_name: str = "", pro
 def generate_buy_buttons_for_products(brand: str, products: list) -> str:
     """Generate Buy Button widgets for a list of products.
 
+    Each product's own `brand` field (if present) drives the storefront config,
+    so cross-brand recommendations render with the correct Shopify Storefront
+    token. Falls back to the `brand` argument (the article's host brand) if a
+    product dict doesn't carry one.
+
     Wraps the widgets in a flex-wrap container so products sit side-by-side
     (2 per row on desktop, 1 per row on mobile) instead of stacking with
     wide blank space on each row.
 
     Args:
-        brand: Brand name
-        products: List of dicts with {name, url, shopify_product_id?}
+        brand: Host brand (fallback when a product dict has no `brand`).
+        products: List of dicts with {name, url, brand?, shopify_product_id?}
     """
     parts = []
     for p in products:
         name = p.get("name", "")
         url = p.get("url", "")
+        product_brand = p.get("brand") or brand
 
-        if brand == "Mamaearth":
+        if product_brand == "Mamaearth":
             widget = generate_mamaearth_widget(name, url)
             if widget:
                 parts.append(widget)
             continue
 
-        pid = p.get("shopify_product_id", "")
+        pid = p.get("shopify_product_id", "") or p.get("shopify_id", "")
         if not pid:
             import re
             match = re.search(r"/products/(\d+)", url)
             if match:
                 pid = match.group(1)
         if pid:
-            widget = generate_buy_button(brand, pid, name, url)
+            widget = generate_buy_button(product_brand, pid, name, url)
             if widget:
                 parts.append(widget)
 

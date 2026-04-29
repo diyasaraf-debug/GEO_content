@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
-from publish_shopify import (
+from pipeline.publish.shopify import (
     BRAND_SHOPIFY_CONFIG, get_brand_config, _refresh_brand_token,
     SHOPIFY_API_VERSION,
 )

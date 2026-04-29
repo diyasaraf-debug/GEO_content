@@ -17,8 +17,8 @@ from pathlib import Path
 
 os.environ.setdefault("SERPER_API_KEY", "9b3a1c445b4f3315c07933e20613ed716c8b1318")
 
-from generate_hinglish_answers import generate_hinglish_answer, configure_genai
-from generate_schema import generate_schema
+from pipeline.generate.hinglish import generate_hinglish_answer, configure_genai
+from pipeline.generate.schema import generate_schema
 
 MODEL = "gemini-3.1-pro-preview"
 

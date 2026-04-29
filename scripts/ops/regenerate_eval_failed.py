@@ -45,12 +45,12 @@ sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
-from build_slot_sheet import configure_genai
-from research_sources import research_row_sources
-from generate_answers import generate_answer, post_process_answer
-from generate_schema import generate_schema
-from eval_pipeline import eval_one_answer
-from cron_pipeline import _generate_missing_translations, MODEL
+from pipeline.slot_sheet import configure_genai
+from pipeline.research.sources import research_row_sources
+from pipeline.generate.answers import generate_answer, post_process_answer
+from pipeline.generate.schema import generate_schema
+from pipeline.eval import eval_one_answer
+from pipeline.cron import _generate_missing_translations, MODEL
 
 DB_PATH = ROOT / "data" / "bpc_pipeline.db"
 EVAL_THRESHOLD = 8

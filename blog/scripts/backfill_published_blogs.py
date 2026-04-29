@@ -27,7 +27,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from publish_shopify import SHOPIFY_API_VERSION, get_brand_config
+from pipeline.publish.shopify import SHOPIFY_API_VERSION, get_brand_config
 from blog.publish_blog import (
     ARTICLE_AUTHOR,
     LANGUAGES,

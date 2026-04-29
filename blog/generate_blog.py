@@ -30,7 +30,9 @@ from google.oauth2 import service_account as sa
 from blog.clean_title import clean_title, should_skip
 from blog.buy_button import generate_buy_buttons_for_products
 from blog.init_blog_db import BLOG_SCHEMA
-from research_sources import research_row_sources, configure_genai
+from pipeline.research.sources import research_row_sources, configure_genai
+import pipeline.data.languages as languages_db
+import pipeline.data.multilang as multilang
 
 SERVICE_ACCOUNT_PATH = os.environ.get(
     "GOOGLE_APPLICATION_CREDENTIALS",
@@ -41,7 +43,7 @@ DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
 
 
 # ── Brand rules (reuse from FAQ pipeline) ──────────────────────────────────
-from generate_answers import BRAND_RULES
+from pipeline.generate.answers import BRAND_RULES
 
 
 # ── Blog generation prompt ─────────────────────────────────────────────────
@@ -68,6 +70,47 @@ Plan:
 STEP 2: WRITE THE BLOG (1000-2000 words, Shopify HTML)
 ═══════════════════════════════════════
 
+CRITICAL — INFORMATIONAL INTENT THROUGHOUT THE BODY:
+
+The H1 / page title is preserved as-given. But the body content MUST be
+written as **top-of-funnel educational** content, not a buyer's guide or
+shopping listicle. Even when the title contains transactional language
+(e.g. "Best Sunscreen Under 500", "Buy Vitamin C Serum"), the body
+addresses the underlying informational question — the WHY, the WHAT,
+and the HOW — not the where-to-buy or what-it-costs.
+
+Reframe rules:
+- "Best [X] under ₹500"          → write about how to evaluate [X],
+                                     what features matter, who it's for.
+                                     Don't list cheapest options.
+- "Buy [X] online"                → explain what [X] does, when to use it,
+                                     how to choose. Not "where to buy".
+- "[X] price in India"            → explain what determines price differences
+                                     (formulation, actives, sourcing) — not
+                                     a price-comparison list.
+- "[X] vs [Y] which is cheaper"   → explain functional differences.
+                                     "Cheaper" is not a section heading.
+
+DO NOT in the body:
+  ✗ Quote prices (₹500, "under ₹1000", "save 30%")
+  ✗ "Best deal" / "lowest price" / "cheapest" framing
+  ✗ Marketplace mentions (Amazon, Flipkart, Nykaa, Myntra) — these are
+    out per the existing competitor-citations rule
+  ✗ Discount / coupon / sale call-outs
+  ✗ "Buy now" / "Order today" / "Available at" CTAs
+
+DO in the body:
+  ✓ Explain mechanism (why the actives work, how the skin responds)
+  ✓ Address skin-type / concern fit (oily / dry / sensitive / mature / acne)
+  ✓ Routine integration (AM vs PM, layering, frequency)
+  ✓ Realistic expectations (timelines, what changes, what doesn't)
+  ✓ Indian-context informational angles (climate, pollution, water hardness)
+
+Product recommendations remain natural — that's the existing rule. They
+appear as part of educational advice (e.g. "for oily skin in humid weather,
+a gel-based option like [Product Name](url) absorbs quickly"). They are
+NOT a "Top 10 deals" list and they DO NOT carry price/buy framing.
+
 VOICE: Think like a dermatologist explaining to an Indian patient.
 - Warm but authoritative. "Here's what actually works and why."
 - Simple language, not clinical jargon
@@ -75,7 +118,10 @@ VOICE: Think like a dermatologist explaining to an Indian patient.
 - Use words Indians use: cream, dark spots, pimples, fairness, oily face
 
 OPENING (first 2-3 sentences):
-- DIRECTLY answer the core question in the title
+- DIRECTLY answer the core informational question implied by the title.
+  If the title is transactional ("Best Sunscreen Under 500"), the opening
+  answers the underlying need ("how to choose a sunscreen that works for
+  Indian skin and budgets") — NOT "here are sunscreens under 500".
 - Subject-predicate-object. No fluff, no "In today's world..."
 - Include one specific fact with proof
   ✅ "Sunscreen with SPF 50 and PA++++ blocks 98% of UVB rays,
@@ -97,7 +143,31 @@ PRODUCT MENTIONS:
   ✅ "For oily skin in humid weather, a gel-based option like
      [Product Name](url) absorbs quickly without leaving residue."
   ❌ "Try our amazing Product Name! It's great for all skin types!"
-- Only recommend products from {brand} — never from other brands
+- ANCHOR TEXT: use `display_name` for in-body product hyperlinks, NOT `name`.
+  `name` is the full SKU (e.g. "Ultra Matte Sunscreen Gel - 50g") and reads
+  as cluttered. `display_name` is the marketing short name
+  (e.g. "Ultra Matte Sunscreen Gel"). If display_name is empty in the
+  payload, fall back to `name` with the trailing size suffix stripped.
+- Product pool (HOST = {brand}):
+  * If {brand} is Mamaearth: recommend ONLY from the Mamaearth catalog in
+    the payload. No cross-brand mentions.
+  * If {brand} is Aqualogica / Dr. Sheth's / The Derma Co / BBlunt: you may
+    recommend from ANY product in the payload (the payload includes sister
+    Shopify brands). Prefer {brand}'s own products where they fit; reach
+    for sister-brand products when the host catalog genuinely lacks a
+    relevant match. Never invent products not in the payload.
+- Do NOT add editorial signalling like "from our Dr. Sheth's line" — recommend
+  each product naturally by name; buy-button renders handle branding.
+- NEVER name specific third-party / competitor / pharmacy branded SKUs
+  (e.g. 'Episoft AC Moisturiser', 'La Shield Gel', 'Cetaphil', 'Minimalist',
+  'Foxtale', 'Plum', 'Re'equil', 'Dot & Key', 'Himalaya', 'Nivea',
+  'Neutrogena', 'La Roche-Posay', 'Photoble', 'Brinton', 'Khadi Natural',
+  any branded pharmacy or marketplace skincare/haircare product). A publish-
+  time sanitizer WILL rewrite these to generic categories, but avoid
+  emitting them in the first place. Instead say "a pharmacy SPF 30",
+  "a clinical serum from a D2C brand", "a pharmacy mineral sunscreen" — the
+  CATEGORY, not the SKU. Clinical-study product references are fine; named
+  experts and publications are fine. Only specific third-party SKUs are out.
 - Never first-person brand voice ("At Brand, we...")
 
 CITATIONS - MANDATORY:
@@ -117,20 +187,25 @@ AI CITABILITY RULES:
 - Structured data (tables, lists) = extractable chunks for AI
 
 HTML FORMATTING:
-- Use <strong> SPARINGLY. Bold is an eye-stopper; if everything is bold,
-  nothing is. Rule: at most 1-2 bolded phrases per paragraph, and ONLY for
-  the single most important fact in that paragraph.
-  ✅ "<strong>SPF 50 blocks 98% of UVB rays</strong>, which is the single
-     most effective barrier against pigmentation on Indian skin."
-     (one bolded clause — the core takeaway)
-  ❌ "<strong>SPF 50</strong> blocks <strong>98%</strong> of
-     <strong>UVB rays</strong>, protecting <strong>Indian skin</strong>…"
-     (every term bolded = all visual noise)
-  Do NOT bold: every statistic, every ingredient name, every term. Pick
-  the ONE sentence per paragraph that matters most and bold that.
+- DO NOT emit <strong> or <b> tags. A deterministic post-processor
+  handles bolding of stats, SPF, PA, prices, durations, and concentrations.
+  Your output should be plain prose + other allowed tags; bolding is added
+  later by code. Any <strong>/<b> you emit will be stripped.
 - <em> for occasional emphasis only (max 1-2 uses per entire post).
 - Heading hierarchy: h2 for main sections, h3 only nested inside h2.
   Never start with h3 before any h2 exists. Never jump h2 → h4.
+- NEVER emit <h1> anywhere in the body. Shopify's theme already renders
+  the article title as <h1> above the body — an in-body <h1> duplicates
+  the title and renders oversized.
+- NEVER emit ANY heading (<h1>/<h2>/<h3>) before the first <p>. The article
+  title is rendered by Shopify automatically above the body; repeating it
+  (even paraphrased or with a year suffix) creates visible duplication.
+  ✅ <p>Sunscreen with SPF 50 and PA++++ blocks 98% of UVB rays...</p>
+     <h2>The Science of Sun Damage</h2>
+  ❌ <h2>The Dermatologist's Guide to Glowy Sunscreens (2026)</h2>
+     <p>Sunscreen with SPF 50...</p>
+- Open the body with a direct-answer paragraph. First <h2> appears only
+  after the opening paragraph, for the first real section.
 - No empty tags: never <p></p>, <strong></strong>, <li></li>, etc.
 - Every <li> must live inside a <ul> or <ol>. Every <table> must have
   <thead> AND <tbody>.
@@ -166,13 +241,45 @@ Q&A section at the bottom. Each FAQ = a crisp chunk for AI extraction.
   </div>...</div>
 
 ═══════════════════════════════════════
-STEP 4: SEO METADATA
+STEP 4: SEO METADATA — INFORMATIONAL ONLY
 ═══════════════════════════════════════
 
-- meta_title: max 60 chars, includes focus keyword
-- meta_description: max 155 chars, compelling
-- focus_keyword: 2-4 word primary keyword
-- seo_slug: lowercase-hyphens, max 60 chars
+CRITICAL: this blog targets **informational** search intent (top-of-funnel
+education / "how does X work", "what causes Y", "best Z for [skin type/
+concern]"). It must NOT target transactional intent ("buy", "price",
+"under ₹500", "discount", "deal", "near me", marketplace names).
+
+If the input title contains transactional language (e.g. "Best Sunscreen
+Under 500", "Buy Vitamin C Serum"), STRIP that intent from the SEO fields.
+Re-frame to the underlying informational query the reader actually has.
+
+  Input title: "Best Sunscreen Under 500"
+  ❌ focus_keyword: "best sunscreen under 500"
+  ❌ meta_title:    "Best Sunscreen Under ₹500 — Buy Online"
+  ✅ focus_keyword: "best sunscreen for indian skin"
+  ✅ meta_title:    "Best Sunscreen for Indian Skin: SPF & Texture Guide"
+  ✅ meta_description: "How to pick a sunscreen that works for Indian
+     climate — SPF rating, texture, skin-type fit. Dermatologist guide."
+
+  Input title: "Vitamin C Serum Price in India"
+  ❌ focus_keyword: "vitamin c serum price"
+  ✅ focus_keyword: "vitamin c serum for skin"
+  ✅ meta_title:    "Vitamin C Serum for Indian Skin: Concentration & Use"
+
+Banned tokens in focus_keyword / meta_title / seo_slug:
+  buy · price · cost · cheapest · discount · deal · sale · coupon · offer ·
+  under [price] · below [price] · ₹ · rs. · rupees · near me · order ·
+  shop · purchase · delivery · amazon · flipkart · nykaa · myntra · purplle
+
+Allowed informational anchors:
+  how to · what is · why · best [thing] for [skin type/concern] · guide ·
+  routine · benefits · ingredients · tips · explained · vs · comparison
+
+Required:
+- meta_title: max 60 chars, informational focus keyword leads
+- meta_description: max 155 chars, describes what reader will LEARN (no buy CTA)
+- focus_keyword: 2-4 words, informational intent
+- seo_slug: lowercase-hyphens, max 60 chars, informational (no price/buy tokens)
 
 ═══════════════════════════════════════
 OUTPUT FORMAT
@@ -305,14 +412,56 @@ BLOG_MAX_REGEN = 2
 
 # ── Helper functions ───────────────────────────────────────────────────────
 
+def _cross_brand_enabled() -> bool:
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        row = conn.execute(
+            "SELECT value FROM pipeline_config WHERE key = 'cross_brand_recommendations_enabled'"
+        ).fetchone()
+        conn.close()
+        if row is None:
+            return True
+        return str(row[0]).strip().lower() in ("true", "1", "yes", "on")
+    except Exception:
+        return True
+
+
 def get_brand_products(brand: str, limit: int = 20) -> List[Dict]:
-    """Fetch products for a brand from DB including shopify_id."""
+    """Fetch recommendable products for this brand's article.
+
+    - Mamaearth host: Mamaearth-only (no cross-brand; Mamaearth isn't on Shopify).
+    - Shopify host (Aqualogica / Dr. Sheth's / The Derma Co / BBlunt):
+      returns the cross-brand Shopify pool if the feature flag is on, else
+      brand-only. Every product dict carries a `brand` field so the buy-button
+      generator can pick the correct storefront.
+    """
+    from pipeline.publish.shopify import CROSS_BRAND_POOL, MAMAEARTH_NOT_ON_SHOPIFY
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        "SELECT name, url, ingredients, shopify_id, price FROM products WHERE brand = ? LIMIT ?",
-        (brand, limit),
-    ).fetchall()
+
+    cols = "brand, name, display_name, url, ingredients, description, shopify_id, price"
+    if brand in MAMAEARTH_NOT_ON_SHOPIFY or not _cross_brand_enabled():
+        rows = conn.execute(
+            f"SELECT {cols} FROM products WHERE brand = ? LIMIT ?",
+            (brand, limit),
+        ).fetchall()
+    elif brand in CROSS_BRAND_POOL:
+        rows = list(conn.execute(
+            f"SELECT {cols} FROM products WHERE brand = ? LIMIT ?",
+            (brand, limit),
+        ).fetchall())
+        for sister in CROSS_BRAND_POOL:
+            if sister == brand:
+                continue
+            rows.extend(conn.execute(
+                f"SELECT {cols} FROM products WHERE brand = ? LIMIT ?",
+                (sister, limit),
+            ).fetchall())
+    else:
+        rows = conn.execute(
+            f"SELECT {cols} FROM products WHERE brand = ? LIMIT ?",
+            (brand, limit),
+        ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -388,7 +537,7 @@ def generate_blog(
     brand_rules = BRAND_RULES.get(brand, {})
 
     # Unpack source notes (same as FAQ pipeline)
-    from generate_answers import _unpack_source
+    from pipeline.generate.answers import _unpack_source
     unpacked_sources = [_unpack_source(s) for s in sources[:8]]
 
     payload = json.dumps({
@@ -452,8 +601,343 @@ def generate_hindi_blog(blog_html: str, model: str = MODEL) -> Dict:
     return json.loads(text)
 
 
+# ── Topic-aware image prompt bank ─────────────────────────────────────────
+#
+# Each category has 4 text-free subject descriptions that visually communicate
+# the product category WITHOUT showing a bottle/tube/jar or any surface that
+# Imagen might bake typography onto. When a title doesn't map to a known
+# category, we fall back to generic skincare scenes.
+
+import re as _re_img
+
+_CATEGORY_PATTERNS = [
+    (_re_img.compile(r"\bsunscreens?\b|\bspf\b|\bsun\s*protect", _re_img.I), "sunscreen"),
+    (_re_img.compile(r"\bserums?\b", _re_img.I),                              "serum"),
+    (_re_img.compile(r"\bmoisturis[eo]rs?\b",                   _re_img.I),   "moisturiser"),
+    (_re_img.compile(r"\b(?:face\s*wash(?:es)?|cleansers?)\b",  _re_img.I),   "cleanser"),
+    (_re_img.compile(r"\btoners?\b",                            _re_img.I),   "toner"),
+    (_re_img.compile(r"\bshampoos?\b",                          _re_img.I),   "shampoo"),
+    (_re_img.compile(r"\bconditioners?\b",                      _re_img.I),   "conditioner"),
+    (_re_img.compile(r"\bmasks?\b|\bsheet\s*mask",              _re_img.I),   "mask"),
+    (_re_img.compile(r"\bhair\s*oils?\b|\bface\s*oils?\b|\bbody\s*oils?\b", _re_img.I), "oil"),
+    (_re_img.compile(r"\blip\s*balms?\b|\blipsticks?\b",        _re_img.I),   "lip"),
+]
+
+
+def _infer_image_category(title: str) -> str:
+    for pat, cat in _CATEGORY_PATTERNS:
+        if pat.search(title or ""):
+            return cat
+    return "_default"
+
+
+_IMAGE_PROMPT_COMPOSER = """You compose Imagen prompts for a skincare / haircare
+blog's cover image. The composition must visually match what the BLOG TITLE is
+actually about — not a generic ingredient wall.
+
+STEP 1 — classify the title into ONE intent:
+
+  A) INGREDIENT-FOCUSED — title names a specific ingredient or active
+     (e.g. "Retinol for beginners", "Niacinamide vs Salicylic Acid",
+     "Benefits of hyaluronic acid"). Only then are ingredient callouts
+     relevant.
+  B) PRODUCT-LIST / ROUNDUP — title is a listicle, ranking, comparison,
+     or "best-of" (e.g. "Top 7 Sunscreens for Oily Skin", "Best Anti-Aging
+     Creams 2026", "Dermatologist-recommended serums"). NO ingredient
+     callouts. Composition should convey choice / variety / comparison.
+  C) CONCERN-FOCUSED — title is about a skin/hair concern or lifestyle
+     context (e.g. "How to prevent acne in monsoon", "Sunscreen for oily
+     skin", "Frizzy hair in Indian humidity"). The image must show the
+     CONCERN or the usage moment, not floating ingredients.
+  D) ROUTINE / HOW-TO — title is a protocol or step-by-step (e.g.
+     "Morning skincare routine for combination skin", "How to layer
+     actives"). Show the ROUTINE in progress — steps, layering, AM/PM feel.
+
+STEP 2 — choose the composition that matches the intent:
+
+  A INGREDIENT: one continuous editorial photo. Subject applying the
+    ingredient — show the action and the moment (a drop on the cheekbone,
+    serum settling on skin, the dropper mid-air). NO floating callouts,
+    NO text labels — Imagen text rendering is unreliable and typos kill
+    the editorial feel. Let the action and skin tell the story.
+
+  B PRODUCT-LIST: one continuous editorial photo of a subject holding /
+    comparing / choosing between SEVERAL unbranded product bottles or
+    tubes on a clean surface — a vanity-shelf or dermatologist-desk feel.
+    NO floating ingredient icons. The variety of products IS the message.
+
+  C CONCERN: one continuous editorial photo showing the concern being
+    addressed — e.g. dewy glow on oily skin mid-afternoon, humidity fogging
+    a mirror with calm skin in focus, frizz-free hair after styling.
+    NO floating ingredient icons unless the title itself names an
+    ingredient. Let the skin / hair state tell the story.
+    The composition MUST fill the entire 16:9 frame — no dark gradient
+    on one side, no negative space "reserved" for text overlay, no
+    asymmetric vignettes. Edge-to-edge editorial photography.
+
+  D ROUTINE: one continuous editorial photo of the subject at a bathroom
+    counter with 2-3 unbranded products in sequence, morning or night light
+    cue matching the routine, action captured mid-step.
+    NO floating ingredient icons.
+
+STEP 3 — fill the template (skip bracketed blocks that don't apply to
+the chosen intent):
+
+  Create a professional beauty/skincare/haircare blog header, 16:9, as
+  ONE continuous editorial photograph:
+
+  - Subject: [AGE] [GENDER] Indian adult with [SKIN TYPE / HAIR TYPE],
+    expression and action of [ACTION matching intent], natural light,
+    shallow depth of field.
+  - Scene: [SCENE — derived directly from the title, e.g. "humid
+    monsoon morning by a window", "dermatologist's clean vanity shelf",
+    "salon styling chair with natural daylight"]. The scene must fill
+    the full 16:9 frame edge-to-edge — no negative space, no dark
+    gradient blocks, no half-frame vignettes.
+  - NO floating text labels, NO captions, NO infographic callouts of
+    any kind. Imagen text rendering produces typos that ruin the
+    editorial feel. Let the photograph speak.
+  - ALL product surfaces (bottles, tubes, jars, droppers, pumps) MUST
+    be completely blank — no printed text, no logos, no brand names,
+    no ingredient lists, no warning labels, NO writing whatsoever
+    appears on any product. Smooth unprinted surfaces only. Imagen
+    invents gibberish text on labels otherwise.
+  - Colour palette: [PRIMARY COLOR] + cream/white, editorial magazine
+    style, premium commercial photography aesthetic.
+
+DERMATOLOGIST OVERRIDE (single rule, applies on top of all of the above):
+  If the BLOG TITLE contains any of: "dermatologist", "doctor", "MD",
+  "clinical", "clinically proven", "clinic", "prescribed", "expert",
+  "recommended by", "professional" — replace the Subject line with:
+    "Indian dermatologist (30s to 40s) in a white doctor's coat,
+     expression and action of [ACTION matching intent — examining /
+     comparing / explaining], natural clinic lighting, shallow depth
+     of field."
+  And replace the Scene line with:
+    "Clean, well-lit clinic / consulting room — minimal medical
+     context, soft natural light, edge-to-edge composition. NO home
+     bathroom, NO bedroom vanity."
+  Everything else (no callouts, blank product surfaces, palette,
+  editorial style) stays identical. Default off; only fires on the
+  trigger words above.
+
+SLOT-FILLING RULES:
+- [AGE]: "young" for under-35 topics (acne, first-time); "mid-20s to 30s"
+  for general skincare; "young adult" if ambiguous.
+- [GENDER]: "woman" by default. "man" only if title explicitly male-
+  targeted. "person" if gender-ambiguous.
+- [SKIN TYPE / HAIR TYPE]: derive from title — "oily skin", "combination
+  skin", "melanin-rich skin", "frizzy Indian hair", etc. Omit if title
+  doesn't imply a skin/hair type.
+- [ACTION]: concrete verb tied to the intent — "applying a drop of serum
+  on cheekbone" (ingredient), "browsing a shelf of three unbranded bottles"
+  (roundup), "touching clear calm forehead in humid daylight" (concern),
+  "layering step 2 after cleanse at a bathroom mirror" (routine).
+- [SCENE]: ground in the BLOG TITLE's context. Examples:
+  * "Sunscreen for humid Indian monsoon" → sunlit balcony, heat-haze feel.
+  * "Top 7 sunscreens for oily skin" → clean vanity shelf with three
+    unbranded pump bottles and a tube.
+  * "Retinol for beginners" → quiet bedside lamp, PM cue.
+  * "Dermatologist-recommended serums" → clinical-neutral desk, sterile
+    light, couple of unbranded droppers.
+- [PRIMARY COLOR]: brand palette:
+  * Mamaearth → earthy terracotta / warm sand
+  * Dr. Sheth's → soft navy / cool cream
+  * The Derma Co → muted sage / clinical grey-green
+  * Aqualogica → pastel peach / sky blue
+  * BBlunt → warm amber / bronze
+
+HARD CONSTRAINTS:
+- ONE continuous editorial photograph. No split-screen, no dividers,
+  no opaque background panel.
+- Ingredient callouts ONLY when the intent is A (INGREDIENT-FOCUSED) and
+  the title names a specific ingredient. For B / C / D, omit callouts
+  entirely.
+- NO product packaging with readable brand names, percentages, SKUs, or
+  slogans. If products are shown (listicle / routine intent), they must be
+  neutral unbranded bottles or tubes — no text on labels.
+- Text in image limited to 1-3 words per callout MAX when present, clean
+  short English words only, no gibberish.
+- Subject must feel like a real editorial magazine photo of an Indian
+  person — authentic skin tone, natural expression.
+
+Return JSON only: {"prompt": "..."}
+Nothing else, no preamble."""
+
+
+def _brand_identity_payload(brand: str) -> dict:
+    """Extract the brand's visual-identity fields so the Imagen composer can
+    align mood / palette / props to brand positioning. Reads BRAND_RULES from
+    generate_answers.py as the single source of truth."""
+    try:
+        from pipeline.generate.answers import BRAND_RULES
+        rules = BRAND_RULES.get(brand, {}) or {}
+        return {
+            "brand_tone": rules.get("tone", ""),
+            "hero_ingredients": rules.get("hero_ingredients", ""),
+        }
+    except Exception:
+        return {}
+
+
+_IMAGE_SUBJECTS = {
+    "sunscreen": [
+        "Extreme macro close-up of a thick pearly-white matte cream dollop being "
+        "gently pressed into radiant brown Indian skin, fingertip blending it out "
+        "into a soft sheen, warm raking side-light, pastel peach-cream background, "
+        "no packaging in frame.",
+        "Overhead macro shot of a translucent fluid sunscreen droplet catching "
+        "morning sunlight, splashing onto a smooth fresh green leaf, crisp water "
+        "beads around it, soft sage-cream palette, shallow depth of field, no "
+        "containers or packaging visible.",
+        "Side-profile close-up of a young Indian woman's cheekbone catching warm "
+        "golden-hour sunlight, visible healthy sheen on protected skin, soft focus, "
+        "bare shoulder visible, plain cream background, magazine editorial style.",
+        "Extreme macro of a single pearl-like drop of white sunscreen cream "
+        "suspended mid-fall against a warm peach gradient backdrop, frozen in "
+        "time, studio lighting, no packaging anywhere in frame.",
+    ],
+    "serum": [
+        "Extreme macro of a clear amber serum drop suspended mid-air from a "
+        "glass dropper tip above radiant brown Indian skin, warm raking light, "
+        "shallow depth of field, cream-peach backdrop, no branded packaging.",
+        "Overhead macro of a glossy serum puddle on smooth brown skin, surface "
+        "reflecting a single highlight, warm pastel tones, minimalist editorial "
+        "composition.",
+        "Close-up of a cut fresh fruit (papaya / vitamin-rich citrus) with "
+        "glistening juice droplets beading on the flesh, soft natural daylight, "
+        "sage-cream palette, no text or labels.",
+        "Side profile of a young Indian woman, eyes closed, a single bright "
+        "glossy droplet poised on the apple of her cheek catching morning light, "
+        "plain cream background, soft focus, magazine style.",
+    ],
+    "moisturiser": [
+        "Extreme macro of a thick creamy white moisturiser swirl curling in on "
+        "itself, buttery texture catching soft window light, warm cream-peach "
+        "background, shallow depth of field, no container in frame.",
+        "Overhead close-up of a dollop of ivory cream on the back of a hand with "
+        "smooth brown Indian skin, finger-drag trail showing blend-out, diffused "
+        "daylight, cream backdrop, no packaging.",
+        "Macro texture study of thick cream being slowly folded over itself, "
+        "soft peaks, editorial studio lighting, pastel cream-peach palette, no "
+        "jar or container visible.",
+        "Soft-focus cheekbone close-up of a young Indian woman with dewy "
+        "hydrated skin, window light raking across, bare shoulder, plain cream "
+        "background.",
+    ],
+    "cleanser": [
+        "Overhead macro of clean white foam bubbles bursting on smooth brown "
+        "Indian skin, water droplets around the foam, warm morning light, "
+        "cream-peach backdrop, no bottle in frame.",
+        "Close-up of cupped hands cradling a handful of white silky lather "
+        "under warm natural light, clean cream-linen background, magazine "
+        "editorial style.",
+        "Macro side shot of water droplets rolling down a smooth freshly "
+        "cleansed brown cheek, gentle sunlight, soft focus, no products "
+        "visible.",
+        "Overhead flat-lay of a small handmade ceramic bowl of white lather "
+        "and a few scattered water droplets on cream-coloured linen, soft "
+        "daylight, no text or labels.",
+    ],
+    "toner": [
+        "Overhead macro of a round white cotton pad saturated with clear "
+        "liquid being lifted off brown Indian skin, condensation beads on "
+        "the pad, soft daylight, cream-peach backdrop.",
+        "Extreme close-up of a clear toner drop hitting smooth brown skin "
+        "and flattening into a thin glossy film, warm side-light, shallow "
+        "depth of field.",
+        "Flat-lay of freshly cut cucumber slices and scattered water droplets "
+        "on pale green linen, soft daylight, sage-cream palette.",
+        "Side profile of a young Indian woman dabbing a damp cotton pad "
+        "against her jawline, eyes closed, soft window light, cream studio "
+        "background.",
+    ],
+    "shampoo": [
+        "Extreme macro of creamy pearly white lather being lifted through "
+        "long dark hair strands, soft glossy highlights, warm pastel "
+        "backdrop, no bottle in frame.",
+        "Overhead close-up of soft thick suds on glossy black Indian hair, "
+        "water droplets catching morning light, soft-focus background.",
+        "Flowing dark healthy hair caught in a swirl of water and light "
+        "foam, motion blur, editorial magazine style, cream backdrop.",
+        "Side-profile portrait of a young Indian woman running fingers "
+        "through damp glossy hair, soft window light, plain cream studio "
+        "background, no products visible.",
+    ],
+    "conditioner": [
+        "Overhead macro of a thick pearly conditioner ribbon draped over a "
+        "lock of glossy black Indian hair, soft side-light, warm cream "
+        "backdrop, no container in frame.",
+        "Close-up of fingertips combing cream through a strand of long dark "
+        "hair, smooth gloss finish, natural daylight, editorial style.",
+        "Macro of a silky dark hair strand reflecting a soft highlight, "
+        "shallow depth of field, pastel peach-cream palette.",
+        "Side-profile of flowing glossy black hair catching golden-hour "
+        "light, soft focus, plain cream background.",
+    ],
+    "mask": [
+        "Overhead close-up of a clear jelly-textured mask glistening on "
+        "smooth brown Indian skin, glossy highlights from window light, "
+        "cream-peach backdrop, no packaging.",
+        "Macro of a creamy clay mask being painted onto a cheek with a "
+        "soft flat brush, earthy terracotta-cream tones, soft daylight.",
+        "Close-up of a young Indian woman with a smooth even mask layer on "
+        "her cheekbone, eyes closed, peaceful expression, plain cream "
+        "background.",
+        "Overhead macro of dollops of mask textures (clear jelly, pale clay, "
+        "creamy white) swirled on a cream-linen surface, soft shadows, no "
+        "text or labels.",
+    ],
+    "oil": [
+        "Extreme macro of a single amber oil drop sliding down a strand of "
+        "glossy black Indian hair, warm raking light, shallow depth of "
+        "field, cream-peach backdrop.",
+        "Overhead close-up of amber oil pooling on the back of a hand with "
+        "smooth brown skin, soft highlights, warm morning light, no bottle "
+        "in frame.",
+        "Macro of a translucent amber oil drop splashing into a small "
+        "handmade ceramic bowl, ripples, soft studio light, sage-cream "
+        "palette.",
+        "Close-up of flowing dark hair with a luminous oil sheen, motion "
+        "blur, editorial magazine style, plain cream background.",
+    ],
+    "lip": [
+        "Extreme macro of softly hydrated full lips with a natural glossy "
+        "finish, warm side-light, soft focus on everything except the "
+        "cupid's bow, plain cream background.",
+        "Close-up of a finger gently pressing a dot of clear balm onto the "
+        "centre of soft pink lips, editorial magazine style, soft daylight.",
+        "Macro of a clear balm drop resting on the surface of a textured "
+        "rose petal, catching soft light, pastel peach-cream palette.",
+        "Side-profile close-up of a young Indian woman with bare glossy "
+        "lips parted slightly, soft window light, cream studio backdrop.",
+    ],
+    "_default": [
+        "Extreme macro close-up of a single translucent serum droplet on "
+        "smooth radiant brown Indian skin. Shallow depth of field. Warm "
+        "morning sunlight raking across from one side. Natural skin pores "
+        "and fine texture visible. Soft peach-to-amber tones.",
+        "Overhead flat-lay photograph of natural skincare ingredients "
+        "arranged on clean cream-coloured linen fabric: a cut aloe leaf, "
+        "fresh green tea leaves, a small ceramic bowl of oat flakes, "
+        "scattered water droplets. Soft diffused daylight.",
+        "Soft-focus profile portrait of a young Indian woman in her late "
+        "20s with clear radiant skin, eyes closed, no makeup, neutral "
+        "peaceful expression, bare shoulders. Warm natural window light, "
+        "plain cream studio background.",
+        "Close-up of cupped hands cradling a small handful of fresh herbal "
+        "leaves and petals, soft natural daylight, cream-linen backdrop, "
+        "magazine editorial style.",
+    ],
+}
+
+
 def generate_blog_image(title: str, brand: str) -> tuple:
-    """Generate a blog cover image using Imagen 3 via Vertex AI.
+    """Generate a blog cover image using Imagen 4 Ultra via Vertex AI.
+
+    Model: imagen-4.0-ultra-generate-001 — highest-quality variant with
+    the best text rendering (matters for the infographic labels on the
+    right-side panel of the split-screen template).
 
     Returns (image_bytes: bytes, filename: str).
     """
@@ -478,32 +962,48 @@ def generate_blog_image(title: str, brand: str) -> tuple:
         credentials=creds,
     )
 
-    # Subject deliberately excludes product packaging — packaging is where
-    # Imagen hallucinates baked-in text labels (e.g. "BEST SUNSCREEN FOR OILY
-    # SKIN", often with typos). Use texture / ingredients / lifestyle instead.
-    prompt = (
-        "Editorial photography for a dermatology blog. One of the following "
-        "three compositions, chosen at random by the model: "
-        "(a) extreme close-up of a single translucent serum droplet on "
-        "smooth radiant brown Indian skin, warm morning sunlight, shallow "
-        "depth of field; "
-        "(b) overhead flat-lay of natural skincare ingredients (aloe leaf "
-        "cut open, fresh green tea leaves, oat flakes, water droplets) on "
-        "clean cream-coloured linen fabric, soft diffused light; "
-        "(c) soft-focus profile portrait of a young Indian woman with clear "
-        "radiant skin, eyes closed, warm natural light on her cheekbone, no "
-        "makeup, neutral peaceful expression, shoulders bare. "
-        "Aesthetic: pastel earth tones, shallow depth of field, editorial "
-        "minimalism, magazine-quality. "
-        "STRICT NEGATIVE CONSTRAINTS — the image MUST NOT contain any of: "
-        "text, words, letters, numbers, typography, labels, captions, "
-        "watermarks, logos, brand names, product packaging, bottles, tubes, "
-        "jars, sunscreen containers, cosmetic boxes, printed matter, "
-        "readable symbols, fabric prints with words, or jewellery with "
-        "writing. The final image must have zero typography of any kind."
-    )
+    # Topic-aware prompt composition. We ask Gemini to compose a photography
+    # prompt nuanced to the specific title (not just the category), with the
+    # no-text / no-packaging rules baked in. This eliminates the "all 11
+    # sunscreen blogs look the same" clustering from the static subject bank.
+    category = _infer_image_category(title)
+    fallback_bank = _IMAGE_SUBJECTS.get(category) or _IMAGE_SUBJECTS["_default"]
+    fallback_subject = fallback_bank[abs(hash(f"{brand}::{title}")) % len(fallback_bank)]
+
+    composed = ""
+    try:
+        configure_genai()
+        composer_payload = json.dumps({
+            "title": title,
+            "brand": brand,
+            "category": category if category != "_default" else "skincare",
+            **_brand_identity_payload(brand),
+        }, ensure_ascii=False)
+        composer = genai.GenerativeModel(MODEL, system_instruction=_IMAGE_PROMPT_COMPOSER)
+        resp = composer.generate_content(
+            composer_payload,
+            generation_config=genai.GenerationConfig(
+                temperature=0.7,
+                response_mime_type="application/json",
+            ),
+        )
+        text = (resp.text or "").strip()
+        if text.startswith("```"):
+            text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        composed = (json.loads(text) or {}).get("prompt", "").strip()
+    except Exception as e:
+        print(f"  [image] composer failed ({e}); falling back to static subject")
+
+    subject = composed or fallback_subject
+
+    # Under the split-screen template, the composed prompt already carries all
+    # the needed constraints (text allowed ONLY on right infographic labels; no
+    # brand-specific packaging on left). Pass the composed prompt through.
+    prompt = subject
     response = client.models.generate_images(
-        model="imagen-3.0-generate-002",
+        # Imagen 4 Ultra — highest-quality model with best text rendering
+        # (critical for the infographic labels on the right-side panel).
+        model="imagen-4.0-ultra-generate-001",
         prompt=prompt,
         config=_gtypes.GenerateImagesConfig(
             number_of_images=1,
@@ -617,6 +1117,21 @@ def main():
 
     rows.sort(key=lambda r: int(r.get("Frequency", 0) or 0), reverse=True)
 
+    # Pre-dedup CSV on title+brand. Blog.csv has ~18 duplicate titles today;
+    # without this, a duplicate row occupies a slot in the limit that a higher-
+    # frequency unique title could have used.
+    _seen_keys = set()
+    _deduped = []
+    for _r in rows:
+        _k = ((_r.get("Title") or "").strip().lower(), (_r.get("Brand") or "").strip().lower())
+        if _k in _seen_keys:
+            continue
+        _seen_keys.add(_k)
+        _deduped.append(_r)
+    if len(_deduped) != len(rows):
+        print(f"CSV dedup: dropped {len(rows) - len(_deduped)} duplicate title/brand rows")
+    rows = _deduped
+
     # Filter already-generated titles
     existing = set(
         r[0] for r in conn.execute("SELECT title_original FROM blog_posts").fetchall()
@@ -678,7 +1193,7 @@ def main():
                 print(f"ERROR: {e}")
                 break
 
-            # Static formatting check (bold density, heading hierarchy, etc.)
+            # Static formatting check (bold density, heading hierarchy, min words, etc.)
             from blog.eval_formatting import evaluate_blog_html, strip_excess_bold
             fmt_eval = evaluate_blog_html(blog_html)
             if not fmt_eval.passed:
@@ -687,7 +1202,9 @@ def main():
                     print("Regenerating...")
                     continue
                 else:
-                    # Last resort: strip excess bold rather than publish garbage.
+                    # Last resort: strip excess bold if that's the only failure.
+                    # Word-count failures can't be fixed post-hoc, so we let
+                    # the LLM eval still run and then mark eval_failed below.
                     blog_html = strip_excess_bold(blog_html)
                     result["blog_html"] = blog_html
                     print("Applied post-process fallback (excess bold stripped).", end=" ", flush=True)
@@ -701,14 +1218,24 @@ def main():
 
                 if score >= BLOG_EVAL_THRESHOLD:
                     print("PASSED.")
+                    eval_passed = True
                     break
                 elif attempt < BLOG_MAX_REGEN:
                     print(f"Below {BLOG_EVAL_THRESHOLD}. Regenerating...")
                 else:
-                    print(f"Max attempts. Publishing at {score}.")
+                    # Don't publish-anyway: mark the final attempt as failed.
+                    # Caller (main) decides whether to insert with status
+                    # 'eval_failed' so recovery cron can retry.
+                    print(f"Max attempts at score {score}. EVAL_FAILED — will mark for retry.")
+                    eval_passed = False
+                    break
             except Exception as e:
-                print(f"Eval error: {e}. Continuing.")
+                print(f"Eval error: {e}. Marking as eval_failed.")
+                eval_passed = False
                 break
+        else:
+            eval_passed = True  # loop exited cleanly
+        eval_score = ev.get("overall_score", 0) if 'ev' in locals() and ev else 0
 
         if not blog_html:
             continue
@@ -733,7 +1260,13 @@ def main():
             from blog.buy_button import generate_buy_button
             buy_section = '\n<div class="recommended-products" style="margin-top: 40px; padding-top: 30px; border-top: 2px solid #eee;">\n<h2 style="margin-bottom: 20px;">Recommended Products</h2>\n<div style="display: flex; flex-wrap: wrap; gap: 30px;">\n'
             for mp in matched_products:
-                buy_section += generate_buy_button(brand, str(mp["shopify_id"]), mp["name"])
+                # Each product uses its OWN brand's storefront (cross-brand safe).
+                # Fall back to host brand for legacy rows missing the `brand` field.
+                buy_section += generate_buy_button(
+                    mp.get("brand") or brand,
+                    str(mp["shopify_id"]),
+                    mp["name"],
+                )
                 buy_section += "\n"
             buy_section += "</div>\n</div>"
             blog_html += buy_section
@@ -753,29 +1286,94 @@ def main():
         except Exception as e:
             print(f"ERROR: {e}")
 
-        # Hinglish
+        # Translations — driven by the `languages` table.
+        # en/hi/hinglish go into the legacy per-language columns (back-compat
+        # with publisher + UI). Everything else lands in extra_translations_json
+        # as {code: {blog_html, meta_title, meta_description, faqs_json, schema_jsonld}}.
         hi_result: Dict = {}
-        print("  Generating Hinglish...", end=" ", flush=True)
-        try:
-            hi_result = generate_hinglish_blog(blog_html, args.model)
-            blog_html_hinglish = hi_result.get("blog_html", "")
-            print("OK")
-        except Exception as e:
-            blog_html_hinglish = ""
-            print(f"ERROR: {e}")
-
-        # Hindi
         hindi_result: Dict = {}
-        print("  Generating Hindi...", end=" ", flush=True)
-        try:
-            hindi_result = generate_hindi_blog(blog_html, args.model)
-            blog_html_hindi = hindi_result.get("blog_html", "")
-            print("OK")
-        except Exception as e:
-            blog_html_hindi = ""
-            print(f"ERROR: {e}")
+        blog_html_hinglish = ""
+        blog_html_hindi = ""
+        extra_translations: Dict[str, Dict[str, str]] = {}
 
-        # Schemas — each in its own language
+        for lang in languages_db.enabled_for(conn, "blog"):
+            lc = lang["code"]
+            if lc == "en":
+                continue
+            print(f"  Generating {lang['name']}...", end=" ", flush=True)
+            try:
+                if lc == "hinglish":
+                    hi_result = generate_hinglish_blog(blog_html, args.model)
+                    blog_html_hinglish = hi_result.get("blog_html", "")
+                elif lc == "hi":
+                    hindi_result = generate_hindi_blog(blog_html, args.model)
+                    blog_html_hindi = hindi_result.get("blog_html", "")
+                else:
+                    tr = multilang.translate_blog(blog_html, lang, model=args.model)
+                    tr_html = tr.get("blog_html", "")
+                    if tr_html:
+                        tr_schema = generate_blog_schema(
+                            tr.get("meta_title", title_cleaned),
+                            tr_html,
+                            tr.get("faqs", faqs),
+                            tr.get("meta_description", meta_description),
+                            seo_slug, keywords=focus_keyword, language=lc,
+                        )
+                        extra_translations[lc] = {
+                            "blog_html": tr_html,
+                            "meta_title": tr.get("meta_title", ""),
+                            "meta_description": tr.get("meta_description", ""),
+                            "faqs_json": json.dumps(tr.get("faqs", []), ensure_ascii=False),
+                            "schema_jsonld": tr_schema,
+                        }
+                print("OK")
+            except Exception as e:
+                print(f"ERROR: {e}")
+
+        # ── SEO referral-link policy ──
+        # Cap external (non-own-brand) anchors to ONE per language version
+        # and add rel="nofollow noopener". Same rule the retroactive scrub
+        # uses, applied here so freshly generated blogs are clean.
+        try:
+            from pipeline.seo import enforce_referral_policy
+            blog_html, _ = enforce_referral_policy(blog_html, conn)
+            if blog_html_hinglish:
+                blog_html_hinglish, _ = enforce_referral_policy(blog_html_hinglish, conn)
+            if blog_html_hindi:
+                blog_html_hindi, _ = enforce_referral_policy(blog_html_hindi, conn)
+            for _lc, _payload in extra_translations.items():
+                _new_html, _ = enforce_referral_policy(_payload.get("blog_html", ""), conn)
+                _payload["blog_html"] = _new_html
+        except Exception as _e:
+            print(f"  [referral-policy] skipped: {_e}")
+
+        # ── Related-reading footer (applied to every language version) ──
+        try:
+            from pipeline.generate.related import append_related_reading
+            blog_html, _ = append_related_reading(
+                blog_html, conn, blog_id=None, brand=brand,
+                focus_keyword=focus_keyword, blog_title=title_cleaned,
+            )
+            if blog_html_hinglish:
+                blog_html_hinglish, _ = append_related_reading(
+                    blog_html_hinglish, conn, blog_id=None, brand=brand,
+                    focus_keyword=focus_keyword, blog_title=title_cleaned,
+                )
+            if blog_html_hindi:
+                blog_html_hindi, _ = append_related_reading(
+                    blog_html_hindi, conn, blog_id=None, brand=brand,
+                    focus_keyword=focus_keyword, blog_title=title_cleaned,
+                )
+            for _lc, _payload in extra_translations.items():
+                _new_html, _ = append_related_reading(
+                    _payload.get("blog_html", ""), conn, blog_id=None, brand=brand,
+                    focus_keyword=focus_keyword, blog_title=title_cleaned,
+                )
+                _payload["blog_html"] = _new_html
+        except Exception as _e:
+            print(f"  [related-reading] skipped: {_e}")
+
+        # Schemas — en/hi/hinglish stay on dedicated columns
         schema_en = generate_blog_schema(
             title_cleaned, blog_html, faqs, meta_description, seo_slug,
             keywords=focus_keyword, language="en",
@@ -795,7 +1393,9 @@ def main():
             seo_slug, keywords=focus_keyword, language="hi",
         ) if blog_html_hindi else ""
 
-        # Insert
+        # Insert — if evals never passed, mark 'eval_failed' so recovery cron
+        # retries it rather than publishing sub-threshold content.
+        _status = 'pending_review' if eval_passed else 'eval_failed'
         conn.execute(
             """INSERT INTO blog_posts
                (title_original, title_cleaned, source_url, brand, frequency,
@@ -805,9 +1405,9 @@ def main():
                 schema_jsonld_hindi, image_base64, image_filename,
                 meta_title_hinglish, meta_description_hinglish, faqs_json_hinglish,
                 meta_title_hindi, meta_description_hindi, faqs_json_hindi,
-                status)
+                extra_translations_json, status)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, 'pending_review')""",
+                       ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 title_original, title_cleaned, row.get("url", ""), brand, frequency,
                 blog_html, blog_html_hinglish, blog_html_hindi,
@@ -822,11 +1422,13 @@ def main():
                 hindi_result.get("meta_title", ""),
                 hindi_result.get("meta_description", ""),
                 json.dumps(hindi_result.get("faqs", []), ensure_ascii=False),
+                json.dumps(extra_translations, ensure_ascii=False),
+                _status,
             ),
         )
         conn.commit()
         generated += 1
-        print(f"  -> /{seo_slug}")
+        print(f"  -> /{seo_slug} [{_status}]")
 
         time.sleep(1)
 

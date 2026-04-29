@@ -20,6 +20,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -30,7 +31,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from publish_shopify import (
+from pipeline.publish.shopify import (
     SHOPIFY_API_VERSION,
     get_brand_config, update_published_answer,
 )
@@ -86,6 +87,13 @@ LANGUAGES = [
 # use on the FAQ side (answers.author_name) so blog + FAQ content shares a
 # consistent voice.
 ARTICLE_AUTHOR = "Dr. Saugata Dutta"
+
+# Brands whose Shopify theme does NOT render article.image above the body.
+# Verified empty today: all four Shopify brand themes (Aqualogica,
+# Dr. Sheth's, The Derma Co, BBlunt) render article.image natively.
+# Prepending an in-body hero for any of them produces a duplicate image.
+# If a future theme port needs it, add the brand name here.
+BRANDS_REQUIRING_IN_BODY_HERO: set = set()
 
 
 def _hero_image_html(cdn_url: str, alt_text: str) -> str:
@@ -163,22 +171,133 @@ def _patch_schema(stored_schema, cdn_url, meta_title=None, meta_desc=None, faqs_
     return json.dumps(obj, ensure_ascii=False, indent=2)
 
 
+_H1_TAG = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
+_BOLD_TAG = re.compile(r"<(strong|b)\b[^>]*>(.*?)</\1>", re.IGNORECASE | re.DOTALL)
+_INNER_WORD = re.compile(r"\b\w+\b")
+_LEADING_HEADING = re.compile(
+    r"^\s*(?:<(?:div|section|article)\b[^>]*>\s*)*<h[1-3]\b[^>]*>.*?</h[1-3]>\s*",
+    re.IGNORECASE | re.DOTALL,
+)
+_FIRST_P_BEFORE_HEADING = re.compile(r"<p\b", re.IGNORECASE)
+
+
+def _strip_leading_title_heading(html: str) -> str:
+    """If the body opens with an <h1>/<h2>/<h3> (before the first <p>),
+    drop it. The LLM tends to repeat the article title as the first heading;
+    Shopify's theme already renders the article title above the body, so
+    this duplicates content. Safe rule: no heading before the first paragraph.
+    """
+    first_h = re.search(r"<h[1-3]\b", html, re.IGNORECASE)
+    first_p = _FIRST_P_BEFORE_HEADING.search(html)
+    if not first_h:
+        return html
+    if first_p and first_p.start() < first_h.start():
+        return html  # a paragraph already comes first; leave headings alone
+    return _LEADING_HEADING.sub("", html, count=1)
+
+
+def _tighten_product_anchors(html: str) -> str:
+    """Rewrite <a> anchor text for brand product links to use products.display_name
+    (short marketing name) instead of the full SKU. Catches LLM output like
+    'Ultra Matte Sunscreen Gel - 50g' → rewrites to 'Ultra Matte Sunscreen Gel'.
+    Opens its own DB handle — lazy + silent on failure so publish isn't blocked.
+    """
+    if not html or "<a " not in html:
+        return html
+    try:
+        import sqlite3
+        import re as _re
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT url, display_name, name FROM products "
+            "WHERE url IS NOT NULL AND url != '' "
+            "AND display_name IS NOT NULL AND display_name != ''"
+        ).fetchall()
+        conn.close()
+        # url (normalized, no trailing slash, no query) → display_name
+        by_url = {}
+        for r in rows:
+            u = (r["url"] or "").split("?")[0].rstrip("/")
+            dn = (r["display_name"] or "").strip()
+            if u and dn:
+                by_url[u] = dn
+
+        if not by_url:
+            return html
+
+        # `.+?` + DOTALL so anchors with nested tags (<strong>, <em>) still
+        # match. `[^<]+` silently missed these — see mistakes log 2026-04-23.
+        anchor_re = _re.compile(
+            r'(<a\s+[^>]*href="([^"]+)"[^>]*>)(.+?)(</a>)',
+            _re.IGNORECASE | _re.DOTALL,
+        )
+        def _repl(m):
+            opening, href, inner_html, closing = m.group(1), m.group(2), m.group(3), m.group(4)
+            key = href.split("?")[0].rstrip("/")
+            dn = by_url.get(key)
+            if not dn:
+                return m.group(0)
+            # Compare against the visible text (strip nested tags like <strong>).
+            text = _re.sub(r"<[^>]+>", " ", inner_html).strip()
+            if text == dn:
+                return m.group(0)
+            # Only rewrite if the current text is clearly a longer SKU variant of dn
+            # (contains dn as a prefix, or dn as a substring). Avoids clobbering
+            # intentionally different anchor phrasing.
+            if dn.lower() not in text.lower() and text.lower() not in dn.lower():
+                return m.group(0)
+            return f"{opening}{dn}{closing}"
+        return anchor_re.sub(_repl, html)
+    except Exception:
+        return html
+
+
+def _sanitize_body_html(html: str) -> str:
+    """Universal publish-time cleanup for generator quirks.
+
+    - Drop any leading <h1>/<h2>/<h3> before the first <p> (duplicates the
+      article title Shopify's theme renders above the body).
+    - Downgrade any remaining <h1> in the body to <h2> (section-level).
+    - Scrub third-party competitor SKUs via LLM sanitizer.
+    - Rewrite product-link anchor text to short display_name.
+    - Apply deterministic regex bolding (unwraps LLM's choices, re-wraps a
+      fixed set of value-dense patterns).
+    """
+    if not html:
+        return html
+    html = _strip_leading_title_heading(html)
+    html = _H1_TAG.sub(lambda m: f"<h2>{m.group(1)}</h2>", html)
+    from blog.eval_formatting import apply_deterministic_bolding, redact_competitor_mentions
+    # Scrub competitor SKUs first so we don't waste cycles bolding their prices.
+    html = redact_competitor_mentions(html)
+    # Shorten product anchor text using display_name.
+    html = _tighten_product_anchors(html)
+    html = apply_deterministic_bolding(html)
+    return html
+
+
 def _build_body(blog_row, lang, buy_buttons_html, image_cdn_url=""):
     """Pick the HTML body for the given language.
 
-    Composes: hero image (if CDN URL known) + language body + buy buttons.
-    The hero image is prepended so the image renders even if the store's
-    theme doesn't include {{ article.image }} in its article template.
+    Composes: [optional hero image] + sanitized language body + buy buttons.
+    Hero is prepended ONLY for brands whose theme doesn't render article.image
+    natively (see BRANDS_REQUIRING_IN_BODY_HERO). Everyone else relies on the
+    theme's featured-image slot to avoid duplication.
     """
     body_col = f"blog_html_{lang}" if lang != "en" else "blog_html_en"
     body = blog_row.get(body_col) or ""
     if not body:
         return ""
-    alt = _lang_title(blog_row, lang)
-    hero = _hero_image_html(image_cdn_url, alt)
+    body = _sanitize_body_html(body)
     if buy_buttons_html:
         body += "\n\n" + buy_buttons_html
-    return hero + body
+    brand = blog_row.get("brand", "")
+    if brand in BRANDS_REQUIRING_IN_BODY_HERO:
+        alt = _lang_title(blog_row, lang)
+        hero = _hero_image_html(image_cdn_url, alt)
+        return hero + body
+    return body
 
 
 def _lang_title(blog_row, lang):
@@ -218,7 +337,11 @@ def _lang_schema(blog_row, lang, cdn_url):
 
 
 def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
-    """Publish one approved blog post's 3 language articles to Shopify.
+    """Publish one approved blog post's 3 language articles.
+
+    Routes by brand:
+      - Mamaearth → WordPress (mamaearth.in/blog) via publish_wordpress.py
+      - all other brands → Shopify (news blog) via this module's REST flow
 
     Returns dict with per-language URLs + IDs and a human message.
     Raises on missing config; records partial success.
@@ -229,6 +352,12 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
         raise ValueError(f"Blog post {blog_id} not found")
     blog = dict(row)
     brand = blog["brand"]
+
+    # Mamaearth isn't on Shopify — route to WordPress.
+    if brand == "Mamaearth":
+        from blog.publish_wordpress import publish_mamaearth_blog
+        return publish_mamaearth_blog(conn, blog_id)
+
     config = get_brand_config(brand)
 
     if not config["domain"] or not config["blog_id"]:
@@ -240,19 +369,48 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
     elif not config["token"]:
         raise RuntimeError(f"No Shopify access token available for brand {brand}")
 
-    # Buy buttons — same for all 3 languages.
+    # Buy buttons — same for all 3 languages. Products may span brands
+    # (cross-brand recommendations), so search the Shopify pool when the host
+    # is Shopify-enabled. Mamaearth host stays Mamaearth-only.
     buy_buttons_html = ""
     products = json.loads(blog.get("products_json", "[]") or "[]")
     if products:
-        product_rows = conn.execute(
-            "SELECT name, url FROM products WHERE brand = ?", (brand,)
-        ).fetchall()
+        from pipeline.publish.shopify import CROSS_BRAND_POOL, MAMAEARTH_NOT_ON_SHOPIFY
+        cross_flag = conn.execute(
+            "SELECT value FROM pipeline_config WHERE key = 'cross_brand_recommendations_enabled'"
+        ).fetchone()
+        cross_on = (cross_flag is None) or str(cross_flag[0]).strip().lower() in ("true","1","yes","on")
+
+        if brand in MAMAEARTH_NOT_ON_SHOPIFY or not cross_on:
+            product_rows = conn.execute(
+                "SELECT brand, name, url, shopify_id FROM products WHERE brand = ?",
+                (brand,),
+            ).fetchall()
+        elif brand in CROSS_BRAND_POOL:
+            placeholders = ",".join("?" for _ in CROSS_BRAND_POOL)
+            product_rows = conn.execute(
+                f"SELECT brand, name, url, shopify_id FROM products WHERE brand IN ({placeholders})",
+                CROSS_BRAND_POOL,
+            ).fetchall()
+        else:
+            product_rows = conn.execute(
+                "SELECT brand, name, url, shopify_id FROM products WHERE brand = ?",
+                (brand,),
+            ).fetchall()
+
         matched = []
         for pname in products:
+            best = None
             for pr in product_rows:
-                if pname.lower() in pr["name"].lower() or pr["name"].lower() in pname.lower():
-                    matched.append(dict(pr))
-                    break
+                n = pr["name"].lower()
+                if pname.lower() in n or n in pname.lower():
+                    # Prefer host-brand match when there's a tie; otherwise take first.
+                    if best is None or pr["brand"] == brand:
+                        best = dict(pr)
+                    if pr["brand"] == brand:
+                        break
+            if best:
+                matched.append(best)
         if matched:
             buy_buttons_html = generate_buy_buttons_for_products(brand, matched)
 
@@ -276,6 +434,9 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
             "author": ARTICLE_AUTHOR,
             "body_html": body_lang,
             "published": True,
+            # `lang:<code>` tag — the brand theme reads this to filter the
+            # /blogs/news listing per the active language tab.
+            "tags": f"lang:{lang}",
         }
         if slug_for_lang:
             payload["handle"] = slug_for_lang
@@ -302,6 +463,34 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
             img = article.get("image") or {}
             if isinstance(img, dict):
                 image_cdn_url = img.get("src", "") or image_cdn_url
+            # Shopify mints the CDN URL async; the POST response often returns
+            # an empty src. Poll GET until populated (5 × 2s budget) so the
+            # Hinglish/Hindi branches below can inherit a real URL.
+            expected_filename = blog.get("image_filename") or ""
+            if expected_filename and (expected_filename not in image_cdn_url):
+                import time as _time
+                aid = str(article.get("id", "")).split("/")[-1]
+                numeric_blog_id = str(config["blog_id"]).split("/")[-1]
+                get_url = (
+                    f"https://{config['domain']}/admin/api/{SHOPIFY_API_VERSION}"
+                    f"/blogs/{numeric_blog_id}/articles/{aid}.json"
+                )
+                for _retry in range(5):
+                    _time.sleep(2)
+                    try:
+                        r = requests.get(
+                            get_url,
+                            headers={"X-Shopify-Access-Token": config["token"]},
+                            timeout=15,
+                        )
+                        r.raise_for_status()
+                        poll_img = (r.json().get("article", {}) or {}).get("image") or {}
+                        poll_src = poll_img.get("src", "") if isinstance(poll_img, dict) else ""
+                        if expected_filename in poll_src:
+                            image_cdn_url = poll_src
+                            break
+                    except Exception:
+                        continue
 
         # Rebuild body with the now-known CDN URL (EN first-pass had no hero).
         body_with_hero = _build_body(blog, lang, buy_buttons_html, image_cdn_url)

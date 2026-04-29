@@ -29,7 +29,7 @@ import re
 import sqlite3
 from typing import Dict, Optional, Tuple
 
-from source_filters import is_own_brand, host_of
+from pipeline.research.filters import is_own_brand, host_of
 
 # Capture full anchor including attributes + inner text.
 _ANCHOR_RE = re.compile(
