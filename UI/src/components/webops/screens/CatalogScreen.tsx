@@ -1075,12 +1075,27 @@ function fmtPreview(v: unknown): string {
   try { const s = JSON.stringify(v); return s.length > 80 ? s.slice(0, 80) + '…' : s; } catch { return '—'; }
 }
 
+type ActivityFilter = 'all' | 'shopify' | 'approved' | 'rejected' | 'failed';
+
+function bucketForTimestamp(ts: string): { key: string; label: string; order: number } {
+  const d = new Date(ts);
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const t = d.getTime();
+  if (t >= startOfToday) return { key: 'today', label: 'Today', order: 0 };
+  if (t >= startOfToday - 86400000) return { key: 'yesterday', label: 'Yesterday', order: 1 };
+  if (t >= startOfToday - 7 * 86400000) return { key: 'week', label: 'Earlier this week', order: 2 };
+  if (t >= startOfToday - 30 * 86400000) return { key: 'month', label: 'Earlier this month', order: 3 };
+  return { key: 'older', label: 'Older', order: 4 };
+}
+
 function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: string; onRefresh: () => void }) {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [rollbacks, setRollbacks] = useState<RollbackSnapshot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
+  const [filter, setFilter] = useState<ActivityFilter>('all');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1132,6 +1147,34 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
 
   if (loading) return <div className="py-8 text-center text-sm text-editorial-muted">Loading activity…</div>;
 
+  // Apply filter chips
+  const filtered = entries.filter(e => {
+    if (filter === 'all') return true;
+    if (filter === 'shopify') return !!e.shopifyApplied;
+    if (filter === 'approved') return e.action === 'suggestion_approved' || e.action === 'suggestion_applied';
+    if (filter === 'rejected') return e.action === 'suggestion_rejected';
+    if (filter === 'failed') return e.status === 'failure' || (e.action === 'suggestion_applied' && !e.shopifyApplied);
+    return true;
+  });
+
+  // Group filtered entries by date bucket. Order preserved within each bucket
+  // (already sorted desc by load).
+  const groups: Record<string, { label: string; order: number; rows: AuditEntry[] }> = {};
+  for (const e of filtered) {
+    const b = bucketForTimestamp(e.timestamp);
+    if (!groups[b.key]) groups[b.key] = { label: b.label, order: b.order, rows: [] };
+    groups[b.key].rows.push(e);
+  }
+  const orderedGroups = Object.entries(groups).sort((a, b) => a[1].order - b[1].order);
+
+  const filterChips: Array<{ id: ActivityFilter; label: string; count: number }> = [
+    { id: 'all',      label: 'All',           count: entries.length },
+    { id: 'shopify',  label: 'Applied to Shopify', count: entries.filter(e => !!e.shopifyApplied).length },
+    { id: 'approved', label: 'Approved',      count: entries.filter(e => e.action === 'suggestion_approved' || e.action === 'suggestion_applied').length },
+    { id: 'rejected', label: 'Rejected',      count: entries.filter(e => e.action === 'suggestion_rejected').length },
+    { id: 'failed',   label: 'Failed',        count: entries.filter(e => e.status === 'failure' || (e.action === 'suggestion_applied' && !e.shopifyApplied)).length },
+  ];
+
   return (
     <div>
       <div className="flex items-baseline justify-between mb-3">
@@ -1144,6 +1187,21 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
         </button>
       </div>
 
+      {/* Filter chips */}
+      <div className="flex flex-wrap gap-1.5 mb-3">
+        {filterChips.map(c => (
+          <button key={c.id}
+            onClick={() => setFilter(c.id)}
+            className={`text-xs px-3 py-1 rounded-full border transition-colors ${
+              filter === c.id
+                ? 'bg-rust text-white border-rust'
+                : 'bg-white text-editorial-muted border-cream-border hover:border-navy/40 hover:text-navy'
+            }`}>
+            {c.label} <span className={filter === c.id ? 'text-white/70' : 'text-editorial-muted/60'}>({c.count})</span>
+          </button>
+        ))}
+      </div>
+
       {error && (
         <div className="mb-3 px-3 py-2 bg-red-50 border border-red-200 rounded text-xs text-red-700 flex items-center gap-2">
           <AlertCircle size={12} /> {error}
@@ -1151,14 +1209,27 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
         </div>
       )}
 
-      {entries.length === 0 ? (
+      {filtered.length === 0 ? (
         <div className="bg-white rounded border border-cream-border px-6 py-12 text-center">
-          <p className="text-sm text-editorial-muted">No activity recorded yet for this product.</p>
+          <p className="text-sm text-editorial-muted">
+            {entries.length === 0
+              ? 'No activity recorded yet for this product.'
+              : `No events match the "${filterChips.find(c => c.id === filter)?.label}" filter.`}
+          </p>
         </div>
       ) : (
-        <div className="bg-white rounded border border-cream-border overflow-hidden">
-          <div className="divide-y divide-cream-border/60">
-            {entries.map(e => {
+        orderedGroups.map(([key, group]) => (
+          <div key={key} className="mb-4">
+            <div className="flex items-center gap-2 mb-1.5 sticky top-0 bg-cream py-1 z-10">
+              <span className="text-xs font-semibold uppercase tracking-wider text-editorial-muted">
+                {group.label}
+              </span>
+              <span className="text-2xs text-editorial-muted/60">({group.rows.length})</span>
+              <div className="flex-1 h-px bg-cream-border" />
+            </div>
+            <div className="bg-white rounded border border-cream-border overflow-hidden">
+              <div className="divide-y divide-cream-border/60">
+                {group.rows.map(e => {
               const rb = rollbackByAuditId.get(e.id);
               const isImage = e.entityType === 'image';
               return (
@@ -1211,9 +1282,11 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
                   </div>
                 </div>
               );
-            })}
+              })}
+              </div>
+            </div>
           </div>
-        </div>
+        ))
       )}
     </div>
   );
