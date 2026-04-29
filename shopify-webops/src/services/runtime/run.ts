@@ -1,15 +1,20 @@
 import { loadState, saveState } from "./state.ts";
 import { runWorkflow, applySafeChanges } from "../workflows/workflows.ts";
-import { toQueuedSuggestion, upsertQueuedSuggestions } from "../approvals/approvals.ts";
+import { buildDisplacedHistoryEntries, toQueuedSuggestion, upsertQueuedSuggestions } from "../approvals/approvals.ts";
 import { createWorkflowRunRecord } from "../audit/history.ts";
 import type { Product, RunCategory, RunScope, RunSession, SuggestedChange, WorkflowTrigger } from "../../types.ts";
 
 // Maps a suggestion field + entityType to a run category
 const CONTENT_FIELDS = new Set(["title", "descriptionHtml", "seoTitle", "seoDescription"]);
-const STRUCTURE_FIELDS = new Set(["sptCategory"]);
+const STRUCTURE_FIELDS = new Set(["sptCategory", "custom.related_products"]);
 
 function fieldCategory(field: string, entityType: string): RunCategory {
   if (entityType === "image") return "data";
+  if (entityType === "variant") return "structure"; // variant title rewrites etc.
+  // 'breadcrumbs' is a structural metafield but kept as its own category
+  // so the UI's Regenerate Breadcrumbs button can fire surgically without
+  // flooding the queue with every other product_updated change.
+  if (field === "breadcrumbs") return "breadcrumbs";
   if (CONTENT_FIELDS.has(field)) return "content";
   if (STRUCTURE_FIELDS.has(field)) return "structure";
   if (field.includes(".")) return "data"; // namespace.key metafields
@@ -18,7 +23,11 @@ function fieldCategory(field: string, entityType: string): RunCategory {
 
 function triggersForCategories(categories: RunCategory[]): WorkflowTrigger[] {
   const set = new Set<WorkflowTrigger>();
-  if (categories.some((c) => ["content", "structure", "data"].includes(c))) {
+  // Most categories piggyback on product_updated. Adding 'breadcrumbs'
+  // here ensures the UI's Regenerate Breadcrumbs button fires the workflow
+  // (was previously dropped silently — no trigger mapped to it, run
+  // returned `complete` with 0 changes).
+  if (categories.some((c) => ["content", "structure", "data", "breadcrumbs"].includes(c))) {
     set.add("product_updated");
   }
   if (categories.includes("data")) {
@@ -46,13 +55,14 @@ function randomId(prefix: string) {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function isSafeToAutoApply(change: SuggestedChange, minConfidence: number): boolean {
-  return (
-    change.riskClass !== "compliance" &&
-    change.reviewRequirement !== "manual_only" &&
-    change.reviewRequirement !== "pre_apply_approval" &&
-    change.confidence >= minConfidence
-  );
+function isSafeToAutoApply(_change: SuggestedChange, _minConfidence: number): boolean {
+  // Risk gate removed (2026-04-30 per user request — "remove risk completely
+  // from code"). Every regen suggestion is auto-applied immediately. Risk
+  // class and confidence stay on the SuggestedChange for audit/history but
+  // no longer block apply. If a class of change ever needs to be re-gated,
+  // do it at the workflow definition level rather than re-introducing a
+  // global threshold here.
+  return true;
 }
 
 export async function executeRun(options: {
@@ -80,7 +90,7 @@ export async function executeRun(options: {
 
     for (const trigger of triggers) {
       try {
-        const result = await runWorkflow(trigger, product);
+        const result = await runWorkflow(trigger, product, { allProducts: products });
 
         // Filter to only the categories requested
         const relevant = result.changes.filter((c) =>
@@ -151,9 +161,12 @@ export async function executeRun(options: {
     // Queue the rest
     if (needsReview.length > 0) {
       const queued = needsReview.map((c) => toQueuedSuggestion(c, `run:${product.id}`));
+      const { next, displaced } = upsertQueuedSuggestions(state.approvalQueue, queued);
+      const history = buildDisplacedHistoryEntries(displaced, options.actor ?? "run");
       state = saveState({
         ...state,
-        approvalQueue: upsertQueuedSuggestions(state.approvalQueue, queued)
+        approvalQueue: next,
+        auditLog: [...history, ...state.auditLog]
       });
       toQueue.push(...needsReview);
     }
