@@ -369,37 +369,48 @@ def _lookup_recommended_products(conn: sqlite3.Connection, brand: str, product_n
 
 
 def _build_wp_recommended_products_html(products: list, lang: str = "en") -> str:
-    """Clean WP-safe HTML block with product cards: name + Shop Now link.
-    No Shopify Buy Button SDK (Shopify-only). No images (products table has
-    no image_url today; theme renders cards fine without). Inline styles so
-    it works on any WP theme."""
+    """WP-safe product-card block: title + Shop Now link, laid out as a
+    semantic <table> instead of flex-divs.
+
+    WP's content sanitizer strips the `display` CSS property from inline
+    styles on <div> (a known kses behaviour — `display:none` is treated as
+    a clickjacking risk). Without `display:flex` the cards stacked
+    vertically and the title overlapped the button. <table>/<tr>/<td>
+    layout doesn't depend on `display:*` so it survives WP sanitization
+    cleanly. (Images deferred — products table has no image_url column.)
+    """
     if not products:
         return ""
     heading = _HEADING_BY_LANG.get(lang, _HEADING_BY_LANG["en"])
     cta = _CTA_BY_LANG.get(lang, _CTA_BY_LANG["en"])
+    items = products[:6]
+    if not items:
+        return ""
 
-    cards = []
-    for p in products[:6]:
+    cells = []
+    cell_width_pct = round(100.0 / min(len(items), 3), 4)  # up to 3 per row
+    for p in items:
         dn = p.get("display_name") or p.get("name") or "Product"
         url = p.get("url") or ""
-        cards.append(
-            f'<div style="flex:1 1 220px;max-width:260px;background:#fff;border:1px solid #eee;'
-            f'border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;">'
-            f'<div style="font-weight:600;line-height:1.4;color:#333;min-height:44px;">{dn}</div>'
+        cells.append(
+            f'<td width="{cell_width_pct}%" valign="top" '
+            f'style="background:#fff;border:1px solid #eee;border-radius:12px;'
+            f'padding:16px;text-align:center;vertical-align:top;">'
+            f'<div style="font-weight:600;line-height:1.4;color:#333;'
+            f'margin-bottom:12px;min-height:44px;">{dn}</div>'
             f'<a href="{url}" target="_blank" rel="noopener" '
-            f'style="display:inline-block;text-align:center;background:#2e7d32;color:#fff;'
-            f'padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600;">{cta}</a>'
-            f'</div>'
+            f'style="background:#2e7d32;color:#fff;padding:10px 18px;'
+            f'border-radius:8px;text-decoration:none;font-weight:600;">{cta}</a>'
+            f'</td>'
         )
-    cards_html = "\n".join(cards)
+    rows_html = "<tr>" + "".join(cells) + "</tr>"
 
     return (
         f'<div class="recommended-products" '
         f'style="margin:32px 0;padding:24px;background:#f8f5ef;border-radius:12px;">'
         f'<h3 style="margin:0 0 16px 0;font-size:20px;font-weight:700;color:#222;">{heading}</h3>'
-        f'<div style="display:flex;flex-wrap:wrap;gap:16px;justify-content:flex-start;">'
-        f'{cards_html}'
-        f'</div>'
+        f'<table width="100%" border="0" cellpadding="0" cellspacing="16" '
+        f'style="border-collapse:separate;">{rows_html}</table>'
         f'</div>'
     )
 
