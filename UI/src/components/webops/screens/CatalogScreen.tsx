@@ -694,6 +694,8 @@ function StabilityBadge({ type }: { type: 'one-time' | 'periodic' }) {
 
 function ImagesTab({ product, onRefresh }: { product: Product; onRefresh: () => void }) {
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
 
   async function handleGenerate(imageId: string) {
     setGeneratingId(imageId);
@@ -706,9 +708,55 @@ function ImagesTab({ product, onRefresh }: { product: Product; onRefresh: () => 
     } finally { setGeneratingId(null); }
   }
 
+  // Bulk: generate alt text for every image on the product that doesn't
+  // already have one. Hits the same workflow trigger per image so the same
+  // pipeline (with the tightened "no scene description" prompt from
+  // commit 5e3547d) runs for each.
+  async function handleBulkGenerate() {
+    const missing = product.images.filter(i => !i.altText?.value);
+    if (!missing.length) {
+      setToast('All images already have alt text. Use Regenerate per image to refresh.');
+      return;
+    }
+    setBulkRunning(true);
+    setToast(`Generating alt text for ${missing.length} image${missing.length !== 1 ? 's' : ''}…`);
+    let ok = 0, failed = 0;
+    for (const img of missing) {
+      try {
+        await wapi('/api/workflows/run', {
+          method: 'POST',
+          body: JSON.stringify({ trigger: 'image_uploaded', productId: product.id, imageId: img.id }),
+        });
+        ok += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setToast(`Generated alt text — ${ok} OK${failed ? `, ${failed} failed` : ''}.`);
+    setBulkRunning(false);
+    onRefresh();
+  }
+
   if (!product.images.length) return <EmptyState msg="No images found" />;
 
+  const missingCount = product.images.filter(i => !i.altText?.value).length;
+
   return (
+    <div>
+      <div className="flex items-center gap-2 mb-3">
+        <button
+          onClick={handleBulkGenerate}
+          disabled={bulkRunning || missingCount === 0}
+          className="flex items-center gap-1.5 text-xs bg-rust text-white px-3 py-1.5 rounded hover:bg-rust-dark transition-colors disabled:opacity-50">
+          {bulkRunning ? <Loader2 size={11} className="animate-spin" /> : <Wand2 size={11} />}
+          {bulkRunning ? 'Generating…' : `Generate alt text for ${missingCount} missing`}
+        </button>
+        {toast && (
+          <span className="text-2xs text-editorial-muted">{toast}
+            <button onClick={() => setToast(null)} className="ml-1.5 hover:text-navy">×</button>
+          </span>
+        )}
+      </div>
     <div className="grid grid-cols-3 gap-4">
       {product.images.map(img => (
         <div key={img.id} className="bg-white rounded border border-cream-border overflow-hidden">
@@ -736,6 +784,7 @@ function ImagesTab({ product, onRefresh }: { product: Product; onRefresh: () => 
           </div>
         </div>
       ))}
+    </div>
     </div>
   );
 }
