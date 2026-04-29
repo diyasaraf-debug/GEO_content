@@ -30,9 +30,9 @@ from google.oauth2 import service_account as sa
 from blog.clean_title import clean_title, should_skip
 from blog.buy_button import generate_buy_buttons_for_products
 from blog.init_blog_db import BLOG_SCHEMA
-from pipeline.research.sources import research_row_sources, configure_genai
-import pipeline.data.languages as languages_db
-import pipeline.data.multilang as multilang
+from pipeline.step4_research_sources.research_sources import research_row_sources, configure_genai
+import pipeline.shared.languages_db as languages_db
+import pipeline.shared.multilang as multilang
 
 SERVICE_ACCOUNT_PATH = os.environ.get(
     "GOOGLE_APPLICATION_CREDENTIALS",
@@ -43,7 +43,7 @@ DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
 
 
 # ── Brand rules (reuse from FAQ pipeline) ──────────────────────────────────
-from pipeline.generate.answers import BRAND_RULES
+from pipeline.step5_generate_answer.generate_english_answer import BRAND_RULES
 
 
 # ── Blog generation prompt ─────────────────────────────────────────────────
@@ -435,7 +435,7 @@ def get_brand_products(brand: str, limit: int = 20) -> List[Dict]:
       brand-only. Every product dict carries a `brand` field so the buy-button
       generator can pick the correct storefront.
     """
-    from pipeline.publish.shopify import CROSS_BRAND_POOL, MAMAEARTH_NOT_ON_SHOPIFY
+    from pipeline.step7_publish.publish_to_shopify import CROSS_BRAND_POOL, MAMAEARTH_NOT_ON_SHOPIFY
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
 
@@ -537,7 +537,7 @@ def generate_blog(
     brand_rules = BRAND_RULES.get(brand, {})
 
     # Unpack source notes (same as FAQ pipeline)
-    from pipeline.generate.answers import _unpack_source
+    from pipeline.step5_generate_answer.generate_english_answer import _unpack_source
     unpacked_sources = [_unpack_source(s) for s in sources[:8]]
 
     payload = json.dumps({
@@ -770,7 +770,7 @@ def _brand_identity_payload(brand: str) -> dict:
     align mood / palette / props to brand positioning. Reads BRAND_RULES from
     generate_answers.py as the single source of truth."""
     try:
-        from pipeline.generate.answers import BRAND_RULES
+        from pipeline.step5_generate_answer.generate_english_answer import BRAND_RULES
         rules = BRAND_RULES.get(brand, {}) or {}
         return {
             "brand_tone": rules.get("tone", ""),
@@ -1335,7 +1335,7 @@ def main():
         # and add rel="nofollow noopener". Same rule the retroactive scrub
         # uses, applied here so freshly generated blogs are clean.
         try:
-            from pipeline.seo import enforce_referral_policy
+            from pipeline.shared.seo_link_policy import enforce_referral_policy
             blog_html, _ = enforce_referral_policy(blog_html, conn)
             if blog_html_hinglish:
                 blog_html_hinglish, _ = enforce_referral_policy(blog_html_hinglish, conn)
@@ -1349,7 +1349,7 @@ def main():
 
         # ── Related-reading footer (applied to every language version) ──
         try:
-            from pipeline.generate.related import append_related_reading
+            from pipeline.step5_generate_answer.generate_related_reading import append_related_reading
             blog_html, _ = append_related_reading(
                 blog_html, conn, blog_id=None, brand=brand,
                 focus_keyword=focus_keyword, blog_title=title_cleaned,

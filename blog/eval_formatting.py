@@ -347,7 +347,7 @@ def redact_competitor_mentions(html: str) -> str:
         # Use the same credentials path as the rest of the pipeline. Lazy
         # import from generate_answers so we share the configure step.
         try:
-            from pipeline.generate.answers import configure_genai as _configure
+            from pipeline.step5_generate_answer.generate_english_answer import configure_genai as _configure
             _configure()
         except Exception:
             pass

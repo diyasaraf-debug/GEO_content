@@ -25,11 +25,11 @@ from pathlib import Path
 os.environ.setdefault("SERPER_API_KEY", "9b3a1c445b4f3315c07933e20613ed716c8b1318")
 
 from pipeline.slot_sheet import classify_row, generate_slot_queries, configure_genai
-from pipeline.research.sources import research_row_sources
-from pipeline.generate.answers import generate_answer
-from pipeline.generate.schema import generate_schema
-from pipeline.generate.hinglish import generate_hinglish_answer
-from pipeline.eval import eval_queries as run_eval_queries, eval_answers as run_eval_answers
+from pipeline.step4_research_sources.research_sources import research_row_sources
+from pipeline.step5_generate_answer.generate_english_answer import generate_answer
+from pipeline.step5_generate_answer.generate_faq_schema import generate_schema
+from pipeline.step5_generate_answer.generate_hinglish_answer import generate_hinglish_answer
+from pipeline.step6_evaluate_quality.evaluate_answer import eval_queries as run_eval_queries, eval_answers as run_eval_answers
 
 QUERY_EVAL_THRESHOLD = 9
 ANSWER_EVAL_THRESHOLD = 7
@@ -125,7 +125,7 @@ def job_scrape(conn, limit):
             continue
 
         try:
-            from pipeline.data.reddit_import import group_posts, upsert_posts
+            from pipeline.step1_ingest_reddit.import_reddit_posts import group_posts, upsert_posts
             raw_rows = json.loads(result.stdout)
             posts = group_posts(raw_rows, f"cron_{now.isoformat()}")
             inserted, _ = upsert_posts(conn, posts)
@@ -753,7 +753,7 @@ def job_hinglish(conn, limit, model):
 
 def job_publish(conn, limit):
     """Auto-approve answers with eval_score >= threshold, then publish to Shopify."""
-    from pipeline.publish.shopify import (
+    from pipeline.step7_publish.publish_to_shopify import (
         fetch_approved_answers, get_brand_config, publish_article,
         update_published_answer, maybe_append_alternate_link, markdown_to_html,
         PUBLISH_GAP_SECONDS, MAMAEARTH_NOT_ON_SHOPIFY,

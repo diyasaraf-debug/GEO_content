@@ -31,7 +31,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from pipeline.publish.shopify import (
+from pipeline.step7_publish.publish_to_shopify import (
     SHOPIFY_API_VERSION,
     get_brand_config, update_published_answer,
 )
@@ -375,7 +375,7 @@ def publish_one_blog(conn: sqlite3.Connection, blog_id: int) -> dict:
     buy_buttons_html = ""
     products = json.loads(blog.get("products_json", "[]") or "[]")
     if products:
-        from pipeline.publish.shopify import CROSS_BRAND_POOL, MAMAEARTH_NOT_ON_SHOPIFY
+        from pipeline.step7_publish.publish_to_shopify import CROSS_BRAND_POOL, MAMAEARTH_NOT_ON_SHOPIFY
         cross_flag = conn.execute(
             "SELECT value FROM pipeline_config WHERE key = 'cross_brand_recommendations_enabled'"
         ).fetchone()
