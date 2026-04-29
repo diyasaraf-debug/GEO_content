@@ -431,12 +431,27 @@ export async function syncSingleProductFromShopify(brand: string, productId: str
 
   const mapped = { ...mapShopifyProductToDomain(node), brand };
   const state = loadState();
-  const nextProducts = (state.products as any[]).some((p) => p.id === mapped.id)
+  const existedBefore = (state.products as any[]).some((p) => p.id === mapped.id);
+  const nextProducts = existedBefore
     ? (state.products as any[]).map((p) => (p.id === mapped.id ? mapped : p))
     : [...state.products, mapped];
   saveState({ ...state, products: nextProducts as any });
 
   clearCacheForProduct(productId);
+
+  // Auto-fire the workflow so a freshly-synced product gets its alt text
+  // and registry-defined metafields filled without the user having to
+  // click Generate / Fill Empty per item. Fire-and-forget — sync returns
+  // to its caller immediately while the workflow runs in the background
+  // and writes results back into state via runWorkflowForProduct's
+  // saveState. Pick trigger based on whether the product existed before.
+  // Lazy import avoids a circular module dependency between runtime ↔ shopify.
+  const trigger: "product_created" | "product_updated" = existedBefore ? "product_updated" : "product_created";
+  void import("../runtime/runtime.ts")
+    .then((m) => m.runWorkflowForProduct(trigger, productId))
+    .catch((err) => {
+      console.warn(`[sync] auto-workflow failed for ${productId}:`, (err as Error)?.message ?? err);
+    });
 
   return {
     brand,
