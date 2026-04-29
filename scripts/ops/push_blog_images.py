@@ -29,9 +29,12 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
-from pipeline.publish.shopify import (
+from pipeline.step7_publish.publish_to_shopify import (
     BRAND_SHOPIFY_CONFIG, get_brand_config, _refresh_brand_token,
-    SHOPIFY_API_VERSION,
+    SHOPIFY_API_VERSION, MAMAEARTH_NOT_ON_SHOPIFY,
+)
+from blog.step3_publish.publish_to_wordpress import (
+    _upload_media, _auth_header, _wp_base,
 )
 
 DB_PATH = ROOT / "data" / "bpc_pipeline.db"
@@ -63,8 +66,63 @@ def _put_article_image(domain: str, token: str, blog_id: str, article_id: str,
     return r.json().get("article", {})
 
 
+def _push_one_wp(conn, blog: dict, apply: bool) -> dict:
+    """Mamaearth path: upload image_base64 as new WP media, then PATCH every
+    existing per-language post's featured_media. Mirrors the Shopify branch's
+    output shape so the caller (and the API endpoint that reuses this) stays
+    backend-agnostic."""
+    brand = blog["brand"]
+    targets = [(lang, blog.get(col)) for lang, col in LANG_COLS if blog.get(col)]
+    if not targets:
+        return {"id": blog["id"], "brand": brand, "status": "no_wp_posts"}
+    if not apply:
+        return {"id": blog["id"], "brand": brand, "status": "ok",
+                "pushed": [(lang, "(dry-run)") for lang, _ in targets], "errors": []}
+    # Upload once, reuse media_id across all per-language posts (same image
+    # per blog, just different post records).
+    try:
+        media = _upload_media(blog["image_base64"], blog["image_filename"])
+    except Exception as e:
+        return {"id": blog["id"], "brand": brand, "status": "upload_failed",
+                "errors": [("media", str(e)[:120])]}
+    media_id = media.get("id")
+    cdn = media.get("source_url", "")
+    if not media_id:
+        return {"id": blog["id"], "brand": brand, "status": "upload_failed",
+                "errors": [("media", "no media id returned")]}
+    H = _auth_header(); H["Content-Type"] = "application/json"
+    pushed = []; errors = []
+    for lang, post_id in targets:
+        try:
+            r = requests.post(
+                f"{_wp_base()}/wp-json/wp/v2/posts/{post_id}",
+                headers=H, json={"featured_media": int(media_id)}, timeout=30,
+            )
+            r.raise_for_status()
+            pushed.append((lang, cdn or f"media:{media_id}"))
+        except Exception as e:
+            errors.append((lang, str(e)[:120]))
+    if cdn:
+        conn.execute(
+            "UPDATE blog_posts SET image_cdn_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (cdn, blog["id"]),
+        )
+        conn.commit()
+    return {"id": blog["id"], "brand": brand,
+            "status": "ok" if not errors else "partial",
+            "pushed": pushed, "errors": errors}
+
+
 def push_one(conn, blog: dict, apply: bool) -> dict:
     brand = blog["brand"]
+    if not blog.get("image_base64") or not blog.get("image_filename"):
+        return {"id": blog["id"], "brand": brand, "status": "no_image_in_db"}
+    # Mamaearth lives on WordPress, not Shopify. Route to a WP-specific path:
+    # upload media via /wp-json/wp/v2/media, then PATCH each existing post's
+    # featured_media. (Older code silently returned "missing_creds" because
+    # Mamaearth has no Shopify config — see mistakes log entry on this.)
+    if brand in MAMAEARTH_NOT_ON_SHOPIFY:
+        return _push_one_wp(conn, blog, apply)
     cfg = get_brand_config(brand, conn)
     fresh = _refresh_brand_token(brand)
     if fresh:
@@ -74,8 +132,6 @@ def push_one(conn, blog: dict, apply: bool) -> dict:
     token = cfg.get("token") or ""
     if not domain or not token or not blog_id_shopify:
         return {"id": blog["id"], "brand": brand, "status": "missing_creds"}
-    if not blog.get("image_base64") or not blog.get("image_filename"):
-        return {"id": blog["id"], "brand": brand, "status": "no_image_in_db"}
 
     # Find any per-language article ids that exist
     targets = [(lang, blog.get(col)) for lang, col in LANG_COLS if blog.get(col)]

@@ -82,27 +82,32 @@ def _resolve_wp_tag_id(name: str) -> Optional[int]:
     or None on failure. Cached so a repeating concern/ingredient doesn't
     re-hit the API for every FAQ.
 
-    Used by publish_mamaearth_answer / publish_mamaearth_blog to convert a
-    research entity / sub_entity name (e.g. "Niacinamide", "Acne",
-    "Pigmentation", "Sunscreen") into the WP tag id the REST API expects."""
+    Strategy:
+      1. Slug lookup (`?slug=...`) — exact, fast, succeeds when WP already
+         has the tag (search-based lookup misses because WP's search is
+         relevance-ranked across thousands of tags and may not return the
+         exact match in the top page).
+      2. POST to create. WP returns 400 `term_exists` with the existing
+         term_id embedded in `data.status.term_id` when the name collides
+         with a different-cased existing tag — extract it from there.
+    """
     name_clean = (name or "").strip()
     if not name_clean:
         return None
     headers = _auth_header()
     if not headers:
         return None
-    # Search existing first
+    # WP slugs are lowercase + hyphenated. "Asymmetrical Pigmentation" -> "asymmetrical-pigmentation"
+    slug = "-".join(name_clean.lower().split())
     try:
         r = requests.get(
             f"{_wp_base()}/wp-json/wp/v2/tags",
-            headers=headers,
-            params={"search": name_clean, "per_page": 20},
-            timeout=15,
+            headers=headers, params={"slug": slug}, timeout=15,
         )
         if r.status_code == 200:
-            for t in r.json():
-                if t.get("name", "").strip().lower() == name_clean.lower():
-                    return int(t["id"])
+            arr = r.json()
+            if arr:
+                return int(arr[0]["id"])
     except Exception:
         pass
     # Not found — create
@@ -117,15 +122,79 @@ def _resolve_wp_tag_id(name: str) -> Optional[int]:
         )
         if r.status_code in (200, 201):
             return int(r.json()["id"])
+        # term_exists collision — WP gives us the existing id in the error body
+        if r.status_code == 400:
+            try:
+                body = r.json()
+                if body.get("code") == "term_exists":
+                    existing = body.get("data", {}).get("term_id")
+                    if existing:
+                        return int(existing)
+            except Exception:
+                pass
     except Exception:
         pass
     return None
 
 
+# Meta-category words that are too generic to publish as a tag. The research
+# table sometimes labels entity="skin concern" / "hair concern" — those are
+# bucketing labels, not tag-worthy. Behavioural sub_entities like
+# "inconsistent usage" / "incorrect application" describe user patterns, not
+# concerns/ingredients, so we drop those too.
+import re as _re_tag
+_TAG_SKIP_EXACT = {
+    "skin concern", "hair concern", "concern", "category", "topic",
+    "general", "inconsistent usage", "usage", "fit", "incorrect application",
+    "user error", "behavior", "behaviour", "frequency",
+}
+_TAG_TRAILING_NOISE = _re_tag.compile(
+    r"\s+(in|for|with|under|during|after|before)\s+.+$",
+    _re_tag.IGNORECASE,
+)
+_TAG_TRAILING_WORDS = _re_tag.compile(
+    r"\s+(usage|fit|behavior|behaviour|frequency)$",
+    _re_tag.IGNORECASE,
+)
+
+
+def _sanitize_tag_name(name: str) -> str:
+    """Turn a research entity/sub_entity into a publishable WP tag name.
+    Returns '' if the input is too generic / verbose to be a useful tag.
+    Examples:
+      "sunscreen"                       -> "Sunscreen"
+      "skin concern"                    -> ""               (meta-category)
+      "asymmetrical pigmentation"       -> "Asymmetrical Pigmentation"
+      "sensory fit in hot weather"      -> ""               (over-stripped to
+                                                              a single fragment)
+      "inconsistent usage"              -> ""               (behaviour pattern)
+    """
+    if not name:
+        return ""
+    s = str(name).strip().lower()
+    if s in _TAG_SKIP_EXACT:
+        return ""
+    original_word_count = len(s.split())
+    # Drop trailing context phrases ("X in hot weather", "X for oily skin")
+    s = _TAG_TRAILING_NOISE.sub("", s).strip()
+    # Drop trailing noise words ("X usage", "X fit")
+    s = _TAG_TRAILING_WORDS.sub("", s).strip()
+    if not s or s in _TAG_SKIP_EXACT:
+        return ""
+    cleaned_word_count = len(s.split())
+    # Reject over-stripped fragments. If we started with 3+ words and now have
+    # only 1 word left, the residue is a noise fragment ("sensory" from
+    # "sensory fit in hot weather") — not a real concept tag.
+    if original_word_count >= 3 and cleaned_word_count < 2:
+        return ""
+    return " ".join(w.capitalize() for w in s.split())
+
+
 def _resolve_tag_ids_for_answer(conn, answer_id: int) -> List[int]:
-    """Pull research.entity + research.sub_entity for an answer and resolve
-    them to WP tag ids (concern/ingredient tags). Returns [] if neither is
-    available — caller falls back to WP_MAMAEARTH_DEFAULT_TAG_IDS."""
+    """Pull research.entity + research.sub_entity for an answer, sanitize
+    each into a publishable tag name (concern/ingredient/category), and
+    resolve to WP tag ids. Returns [] if no usable names — caller falls
+    back to WP_MAMAEARTH_DEFAULT_TAG_IDS."""
     row = conn.execute(
         """SELECT r.entity, r.sub_entity
            FROM answers a
@@ -135,8 +204,10 @@ def _resolve_tag_ids_for_answer(conn, answer_id: int) -> List[int]:
     ).fetchone()
     if not row:
         return []
-    names = [n for n in (row[0], row[1]) if n and str(n).strip()]
-    return [tid for tid in (_resolve_wp_tag_id(n) for n in names) if tid]
+    raw_names = [row[0], row[1]]
+    clean_names = [_sanitize_tag_name(n) for n in raw_names]
+    clean_names = [n for n in clean_names if n]
+    return [tid for tid in (_resolve_wp_tag_id(n) for n in clean_names) if tid]
 
 
 def _find_post_by_slug(slug: str) -> Optional[dict]:
