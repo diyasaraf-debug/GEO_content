@@ -124,6 +124,59 @@ export async function executeRun(options: {
       }
     }
 
+    // ── AI metafield generator (runs only when "data" category is requested) ──
+    // For every registry-defined product metafield with fillMethod="ai" that
+    // is currently empty on this product, ask Gemini to produce a value
+    // grounded in the product context + the registry's `description`. Skip
+    // if the model declines (returns empty). Does NOT overwrite existing
+    // values (overwritePolicy guards that downstream too).
+    if (options.categories.includes("data")) {
+      try {
+        const { metafieldRegistry } = await import("../../config/metafields.ts");
+        const { generateMetafieldValueDraft } = await import("../ai/ai.ts");
+        for (const def of metafieldRegistry) {
+          if (def.owner !== "product") continue;
+          if (def.fillMethod !== "ai") continue;
+          const fullKey = `${def.namespace}.${def.key}`;
+          const existing = product.metafields[fullKey];
+          if (existing?.value !== undefined && existing.value !== "" && existing.value !== null) {
+            // Already filled — don't overwrite. (Re-fill should be a separate
+            // workflow that respects `overwritePolicy`.)
+            continue;
+          }
+          const draft = await generateMetafieldValueDraft(product, def);
+          let value: unknown;
+          try { value = JSON.parse(draft.text).value; } catch { continue; }
+          if (value === undefined || value === null) continue;
+          if (typeof value === "string" && value.trim() === "") continue;
+          if (Array.isArray(value) && value.length === 0) continue;
+          const change: SuggestedChange = {
+            workflowKey: `ai_metafield_fill:${fullKey}`,
+            entityType: "product",
+            entityId: product.id,
+            field: fullKey,
+            currentValue: null,
+            proposedValue: value,
+            riskClass: "low",
+            reviewRequirement: "post_apply_review",
+            confidence: draft.confidence,
+            rationale: `AI-generated from registry description: ${def.description.slice(0, 140)}`,
+            provenance: {
+              source: "ai_inference",
+              model: draft.model,
+              actor: "system"
+            }
+          } as unknown as SuggestedChange;
+          productChanges.set(`${change.entityId}:${change.field}`, change);
+        }
+      } catch (err) {
+        errors.push({
+          productId: product.id,
+          error: `AI metafield gen failed: ${err instanceof Error ? err.message : String(err)}`
+        });
+      }
+    }
+
     const changes = [...productChanges.values()];
     totalChanges += changes.length;
     ocrBlocked += changes.filter((c) => c.reviewRequirement === "manual_only").length;

@@ -667,6 +667,93 @@ Rules:
 
 // ─── §11 Knowledge Base generation (per-product / per-category / overall) ─
 
+// ─── Generic metafield value generator ───────────────────────────────────
+// Generates a value for ANY registry-defined metafield using the
+// definition's `description` + `type` + `allowedValues` as the LLM brief.
+// Used by the workflow's "data" category for AI-driven attribute fill on
+// metafields like custom.skin_concerns, custom.key_ingredients,
+// custom.routine_labels, etc. — fields where the value is judgment-based
+// and can't be deterministically extracted from title/tags.
+export async function generateMetafieldValueDraft(
+  product: Product,
+  def: import("../../types.ts").MetafieldDefinition
+): Promise<AiDraft> {
+  const isList = def.type.startsWith("list.");
+  const allowed = def.allowedValues && def.allowedValues.length
+    ? `\n- Pick ONLY from this allow-list (case-sensitive): ${JSON.stringify(def.allowedValues)}.`
+    : "";
+  const taskInstructions = `Generate a value for the metafield ${def.namespace}.${def.key}
+("${def.label}") on this product.
+
+What this metafield should contain:
+${def.description}
+
+OUTPUT FORMAT:
+- Return JSON only: { "value": <value> } — no preamble, no markdown.
+- Type: ${def.type}.
+${
+  isList
+    ? '- "value" must be a JSON array of strings.'
+    : '- "value" must be a single string.'
+}${allowed}
+
+GROUNDING RULES:
+- Use ONLY the product context (title, productType, tags, existing
+  metafields, vendor) to derive the value. Do NOT invent attributes
+  that aren't supported by the context.
+- If the product context doesn't support a confident value, return
+  ${isList ? '{ "value": [] }' : '{ "value": "" }'} so the field stays empty rather than guessing.
+- Indian English (en-IN) — moisturiser / colour / fibre — for any
+  free-text values.
+
+Return JSON only.`;
+  const validator: Validator = (text) => {
+    try {
+      const obj = JSON.parse(text.trim());
+      if (!("value" in obj)) return { ok: false, retryHint: 'Output must be { "value": ... }.' };
+      if (isList && !Array.isArray(obj.value)) return { ok: false, retryHint: 'value must be a JSON array.' };
+      if (!isList && typeof obj.value !== "string") return { ok: false, retryHint: 'value must be a string.' };
+      if (def.allowedValues && def.allowedValues.length) {
+        const vs = isList ? (obj.value as unknown[]) : [obj.value];
+        for (const v of vs) {
+          if (typeof v !== "string" || !def.allowedValues.includes(v)) {
+            return { ok: false, retryHint: `Value "${v}" is not in the allow-list ${JSON.stringify(def.allowedValues)}.` };
+          }
+        }
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, retryHint: "Output was not valid JSON. Return strict JSON only." };
+    }
+  };
+  const fallback: AiDraft = {
+    text: JSON.stringify({ value: isList ? [] : "" }),
+    provider: "fallback",
+    model: "heuristic-empty-v1",
+    confidence: 30,
+  };
+  const system = buildSystemPrompt(product.vendor, taskInstructions);
+  const prompt = `${buildProductContext(product)}\n\nReturn one JSON object only.`;
+  const draft = await tryGeminiWithValidator(
+    { prefer_flash: true, system, prompt },
+    fallback,
+    validator
+  );
+  // Confidence: 80 if the answer is non-empty + grounded; 40 if empty
+  // (the model declined to guess, which is the right behaviour but
+  // shouldn't auto-apply).
+  try {
+    const obj = JSON.parse(draft.text);
+    const isEmpty = isList
+      ? Array.isArray(obj.value) && obj.value.length === 0
+      : typeof obj.value === "string" && obj.value.trim() === "";
+    draft.confidence = isEmpty ? 40 : 80;
+  } catch {
+    draft.confidence = 30;
+  }
+  return draft;
+}
+
 export type KbQa = { question: string; answer: string };
 
 const KB_JSON_RULES = `
