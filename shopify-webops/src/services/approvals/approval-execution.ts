@@ -903,26 +903,43 @@ export async function bulkApplyQueuedSuggestions(
   queueIds: string[],
   options: { brand: string; actor?: string }
 ) {
-  const results = [];
+  // Per-item try/catch so one bad apply (malformed proposedValue,
+  // missing entity, etc.) doesn't 500 the whole batch and abort the
+  // remaining items. Each failure is recorded in the result so the
+  // caller can still see what worked vs what didn't. Previous behaviour
+  // (throw on first failure) made bulk-apply unusable on AI-generated
+  // batches where ~2% of suggestions had malformed proposedValues.
+  const results: Array<
+    | { queueId: string; ok: true; result: unknown }
+    | { queueId: string; ok: false; error: string }
+  > = [];
   const state = loadState();
   const queueMap = new Map(state.approvalQueue.map((item) => [item.id, item]));
 
   for (const queueId of queueIds) {
     const queued = queueMap.get(queueId);
     if (!queued) {
-      throw new Error(`Queued suggestion ${queueId} not found.`);
+      results.push({ queueId, ok: false, error: "Queued suggestion not found." });
+      continue;
     }
     if (queued.status !== "pending") {
-      throw new Error(`Queued suggestion ${queueId} is already ${queued.status}.`);
+      results.push({ queueId, ok: false, error: `Already ${queued.status}.` });
+      continue;
     }
-
-    results.push(
-      await applyApprovedSuggestion(queued.suggestion, {
+    try {
+      const result = await applyApprovedSuggestion(queued.suggestion, {
         brand: options.brand,
         actor: options.actor,
         queueId
-      })
-    );
+      });
+      results.push({ queueId, ok: true, result });
+    } catch (err) {
+      results.push({
+        queueId,
+        ok: false,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
   }
   return results;
 }
