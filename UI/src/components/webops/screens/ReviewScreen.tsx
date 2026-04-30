@@ -1,16 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Check, Pencil, X, ChevronDown, ChevronRight,
-  RefreshCw, Zap, Loader2, Save, Search, Download,
+  Check, Pencil, X,
+  ChevronDown, ChevronRight,
+  RefreshCw, Zap, Loader2, Save, Search, Download, Info,
 } from 'lucide-react';
 import { wapi, fmtVal, timeAgo, type ProductQueueGroup, type QueueItem } from '../webops-api';
 import { getMockQueue } from '../webops-mock';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-// checkbox | field/product | current | proposed | actions
-const COL = '28px 140px 1fr 1fr 140px';
-const PAGE_SIZE = 10;
+// ─── Field label helpers ───────────────────────────────────────────────────────
 
 const FIELD_LABELS: Record<string, string> = {
   title:               'Product Title',
@@ -40,6 +37,54 @@ function humanField(f: string): string {
   return FIELD_LABELS[f]
     ?? f.replace(/_/g, ' ').replace(/html$/i, '').trim()
        .replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// ─── Scope + chip classification ──────────────────────────────────────────────
+
+type EntityScope = 'product' | 'variant' | 'collection';
+
+const SCOPE_LABELS: Record<EntityScope, string> = {
+  product:    'Product',
+  variant:    'Variant',
+  collection: 'Collection',
+};
+
+const CHIP_LABELS: Record<string, string> = {
+  title:           'Title',
+  description:     'Description',
+  seoTitle:        'SEO Title',
+  seoDescription:  'SEO Description',
+  sptCategory:     'SPT Category',
+  altText:         'Alt Text',
+  metafields:      'Metafields',
+  weight:          'Weight',
+  barcode:         'Barcode',
+  variantTitle:    'Title',
+  combinedListing: 'Combined Listing',
+  sizeMerge:       'Size Merge',
+};
+
+function classifyScope(field: string, entityType: string): EntityScope {
+  if (entityType === 'variant' || field.startsWith('variant:')) return 'variant';
+  if (field === 'combined_listing' || field === 'size_merge') return 'collection';
+  return 'product';
+}
+
+function classifyChip(field: string, entityType: string): string {
+  if (entityType === 'image') return 'altText';
+  if (field.startsWith('variant:')) {
+    if (field.endsWith(':weight'))  return 'weight';
+    if (field.endsWith(':barcode')) return 'barcode';
+    return 'variantTitle';
+  }
+  if (field === 'combined_listing') return 'combinedListing';
+  if (field === 'size_merge')       return 'sizeMerge';
+  if (field === 'title')            return 'title';
+  if (field === 'descriptionHtml')  return 'description';
+  if (field === 'seoTitle')         return 'seoTitle';
+  if (field === 'seoDescription')   return 'seoDescription';
+  if (field === 'sptCategory')      return 'sptCategory';
+  return 'metafields';
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -94,6 +139,8 @@ interface Props {
   brand: string;
 }
 
+const PAGE_SIZE = 10;
+
 export default function ReviewScreen({ onQueueChange, brand }: Props) {
   const [groups, setGroups]           = useState<ProductQueueGroup[]>([]);
   const [loading, setLoading]         = useState(true);
@@ -101,15 +148,21 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
   const [bulking, setBulking]         = useState(false);
   const [bulkResult, setBulkResult]   = useState<{ applied: number; skipped: number } | null>(null);
   const [search, setSearch]           = useState('');
-  const [fieldFilter, setFieldFilter] = useState('all');
+  const [scope, setScope]             = useState<EntityScope>('product');
+  const [chipFilter, setChipFilter]   = useState('all');
   const [groupBy, setGroupBy]         = useState<GroupByMode>('product');
+  // Default ON: hide products that come from installed Shopify apps
+  // (shipping protection, tip jars, gift wrap, etc.) — they have many
+  // junk variants that the AI shouldn't be auto-editing. User can opt
+  // back in via the toggle if they actually want to review these.
+  const [hideInstalledApps, setHideInstalledApps] = useState(true);
   const [page, setPage]               = useState(0);
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
 
   const pagedItemsRef    = useRef<FlatItem[]>([]);
   const focusedItemIdRef = useRef<string | null>(null);
 
-  // ── Load ─────────────────────────────────────────────────────────────────────
+  // ── Load ──────────────────────────────────────────────────────────────────────
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -137,14 +190,39 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
     g.items.map(i => ({ ...i, productId: g.productId, productTitle: g.productTitle, productType: g.productType }))
   );
 
-  const uniqueFields = [...new Set(allFlatItems.map(i => i.suggestion.field))].sort();
   const totalPending = groups.reduce((s, g) => s + g.itemCount, 0);
   const oldestItem   = allFlatItems.length
     ? allFlatItems.reduce((a, b) => new Date(a.createdAt) < new Date(b.createdAt) ? a : b)
     : null;
 
-  const filteredItems = allFlatItems.filter(item => {
-    if (fieldFilter !== 'all' && item.suggestion.field !== fieldFilter) return false;
+  const scopeCounts: Record<EntityScope, number> = { product: 0, variant: 0, collection: 0 };
+  for (const item of allFlatItems) {
+    scopeCounts[classifyScope(item.suggestion.field, String(item.suggestion.entityType ?? ''))]++;
+  }
+
+  const itemsInScope = allFlatItems.filter(item =>
+    classifyScope(item.suggestion.field, String(item.suggestion.entityType ?? '')) === scope
+  );
+  const chipCounts = new Map<string, number>();
+  for (const item of itemsInScope) {
+    const k = classifyChip(item.suggestion.field, String(item.suggestion.entityType ?? ''));
+    chipCounts.set(k, (chipCounts.get(k) ?? 0) + 1);
+  }
+  const chipsForScope = [...chipCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => ({ key: k, label: CHIP_LABELS[k] ?? humanField(k), count: n }));
+
+  // Title patterns that indicate an installed Shopify app (shipping
+  // protection, tip jars, gift wrap, etc.). The "products" these apps add
+  // to the catalog are not real merchandise — they shouldn't be reviewed.
+  const INSTALLED_APP_PATTERNS = /(monster-|ship\s*protect|shipping\s*protection|order\s*defender|route\b|tip\s*jar|gift\s*wrap|seal\s*subscriptions?|sticky\s*add)/i;
+
+  const filteredItems = itemsInScope.filter(item => {
+    if (hideInstalledApps && INSTALLED_APP_PATTERNS.test(item.productTitle)) return false;
+    if (chipFilter !== 'all') {
+      const k = classifyChip(item.suggestion.field, String(item.suggestion.entityType ?? ''));
+      if (k !== chipFilter) return false;
+    }
     if (search) {
       const q = search.toLowerCase();
       if (!item.productTitle.toLowerCase().includes(q) &&
@@ -153,6 +231,9 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
     }
     return true;
   });
+  const hiddenByInstalledApps = hideInstalledApps
+    ? itemsInScope.filter(i => INSTALLED_APP_PATTERNS.test(i.productTitle)).length
+    : 0;
 
   const displayGroups = groupBy === 'product'
     ? buildProductGroups(filteredItems)
@@ -165,9 +246,10 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
   pagedItemsRef.current    = pagedItems;
   focusedItemIdRef.current = focusedItemId;
 
-  useEffect(() => { setPage(0); }, [search, fieldFilter, groupBy]);
+  useEffect(() => { setPage(0); }, [search, scope, chipFilter, groupBy]);
+  useEffect(() => { setChipFilter('all'); }, [scope]);
 
-  // ── Selection ─────────────────────────────────────────────────────────────────
+  // ── Selection ──────────────────────────────────────────────────────────────────
 
   const allPageSelected = pagedItems.length > 0 && pagedItems.every(i => selectedIds.includes(i.id));
   function toggleAll() { setSelectedIds(allPageSelected ? [] : pagedItems.map(i => i.id)); }
@@ -265,32 +347,51 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
         {brand && <span className="text-rust font-medium"> · {brand}</span>}
       </p>
 
-      {/* Field type pills */}
-      {uniqueFields.length > 0 && (
-        <div className="flex items-center gap-1.5 flex-wrap mb-3">
-          <button onClick={() => setFieldFilter('all')}
-            className={`text-2xs px-2.5 py-1 rounded-full border transition-colors ${
-              fieldFilter === 'all' ? 'bg-navy text-white border-navy' : 'border-cream-border text-editorial-muted bg-cream hover:bg-cream-dark'
-            }`}>
-            All
-          </button>
-          {uniqueFields.map(f => (
-            <button key={f} onClick={() => setFieldFilter(fieldFilter === f ? 'all' : f)}
-              className={`text-2xs px-2.5 py-1 rounded-full border transition-colors ${
-                fieldFilter === f ? 'bg-navy text-white border-navy' : 'border-cream-border text-editorial-muted bg-cream hover:bg-cream-dark'
+      {/* Scope tabs */}
+      <div className="flex items-center gap-0.5 border-b border-cream-border mb-3">
+        {(['product', 'variant', 'collection'] as const).map(s => {
+          const active = scope === s;
+          const n = scopeCounts[s];
+          return (
+            <button key={s} onClick={() => setScope(s)}
+              className={`text-xs font-semibold px-4 py-2 -mb-px border-b-2 transition-colors ${
+                active ? 'text-navy border-navy' : 'text-editorial-muted border-transparent hover:text-navy'
               }`}>
-              {humanField(f)}
+              {SCOPE_LABELS[s]}
+              <span className={`ml-1.5 text-2xs font-normal ${active ? 'text-navy/60' : 'text-editorial-muted/50'}`}>
+                {n}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Chips */}
+      {chipsForScope.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap mb-3">
+          <button onClick={() => setChipFilter('all')}
+            className={`text-2xs px-2.5 py-1 rounded-full border transition-colors ${
+              chipFilter === 'all' ? 'bg-navy text-white border-navy' : 'border-cream-border text-editorial-muted bg-cream hover:bg-cream-dark'
+            }`}>
+            All <span className="opacity-60 ml-0.5">{itemsInScope.length}</span>
+          </button>
+          {chipsForScope.map(c => (
+            <button key={c.key} onClick={() => setChipFilter(chipFilter === c.key ? 'all' : c.key)}
+              className={`text-2xs px-2.5 py-1 rounded-full border transition-colors ${
+                chipFilter === c.key ? 'bg-navy text-white border-navy' : 'border-cream-border text-editorial-muted bg-cream hover:bg-cream-dark'
+              }`}>
+              {c.label} <span className="opacity-60 ml-0.5">{c.count}</span>
             </button>
           ))}
         </div>
       )}
 
       {/* Toolbar */}
-      <div className="flex items-center gap-2 mb-3 flex-wrap">
+      <div className="flex items-center gap-2 mb-4 flex-wrap">
         <button onClick={bulkApproveAll} disabled={bulking || totalPending === 0}
           className="flex items-center gap-1.5 bg-rust hover:bg-rust-dark text-white text-xs font-semibold px-3 py-2 rounded transition-colors disabled:opacity-50">
           {bulking ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}
-          Approve all
+          Approve all ≥85
         </button>
         {selectedIds.length > 0 && (
           <button onClick={approveSelected} disabled={bulking}
@@ -299,6 +400,12 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
             Approve selected ({selectedIds.length})
           </button>
         )}
+
+        {/* Select all on page */}
+        <label className="flex items-center gap-1.5 text-xs text-editorial-muted cursor-pointer select-none">
+          <input type="checkbox" checked={allPageSelected} onChange={toggleAll} className="accent-navy w-3 h-3" />
+          Select page
+        </label>
 
         {/* Group-by toggle */}
         <div className="flex items-center border border-cream-border rounded overflow-hidden text-xs">
@@ -312,6 +419,22 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
           </button>
         </div>
 
+        {/* Hide installed-app products toggle (e.g. Monster ShipProtect, Route, Tip Jar) */}
+        <label
+          className="flex items-center gap-1.5 text-xs cursor-pointer select-none"
+          title="Hide products from installed Shopify apps (shipping protection, tip jars, gift wrap, etc.)">
+          <input
+            type="checkbox"
+            checked={hideInstalledApps}
+            onChange={() => setHideInstalledApps(v => !v)}
+            className="cursor-pointer"
+          />
+          <span className="text-editorial-muted">
+            Hide app products
+            {hiddenByInstalledApps > 0 && <span className="text-editorial-muted/50"> ({hiddenByInstalledApps} hidden)</span>}
+          </span>
+        </label>
+
         <div className="flex items-center gap-1.5 ml-auto bg-cream border border-cream-border rounded px-2.5 py-1.5">
           <Search size={12} className="text-editorial-muted/50 shrink-0" />
           <input value={search} onChange={e => setSearch(e.target.value)}
@@ -323,6 +446,11 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
           <RefreshCw size={12} />
         </button>
       </div>
+
+      {/* Keyboard hint */}
+      <p className="text-2xs text-editorial-muted/40 mb-3">
+        Click a card to focus · <kbd className="font-mono">j/k</kbd> navigate · <kbd className="font-mono">a</kbd> approve · <kbd className="font-mono">r</kbd> reject
+      </p>
 
       {/* Bulk result */}
       {bulkResult && (
@@ -342,50 +470,37 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
         </div>
       )}
 
-      {/* Table */}
-      {pagedGroups.length > 0 && (
-        <div className="bg-white rounded border border-cream-border overflow-hidden">
-
-          {/* Column headers */}
-          <div className="grid items-center gap-3 px-4 py-2 bg-cream-dark border-b border-cream-border text-2xs font-medium text-editorial-muted"
-            style={{ gridTemplateColumns: COL }}>
-            <input type="checkbox" checked={allPageSelected} onChange={toggleAll} className="accent-navy w-3.5 h-3.5" />
-            <span>{groupBy === 'product' ? 'Field' : 'Product'}</span>
-            <span>Current</span>
-            <span>Proposed</span>
-            <span className="text-right text-2xs text-editorial-muted/40">A approve · R reject</span>
-          </div>
-
-          {pagedGroups.map(group => (
-            <GroupBlock
-              key={group.key}
-              group={group}
-              groupBy={groupBy}
-              selectedIds={selectedIds}
-              focusedItemId={focusedItemId}
-              onToggleItem={toggleSelect}
-              onFocusItem={setFocusedItemId}
-              bulking={bulking}
-              onApproveAll={async () => {
-                setBulking(true);
-                await wapi('/api/approvals/bulk-apply', {
-                  method: 'POST',
-                  body: JSON.stringify({ queueIds: group.items.map(i => i.id), actor: 'ui' }),
-                });
-                setBulking(false);
-                await load();
-              }}
-              onApproveItem={approveItem}
-              onRejectItem={rejectItem}
-              onEditItem={editItem}
-            />
-          ))}
-        </div>
-      )}
+      {/* Groups */}
+      <div className="space-y-4">
+        {pagedGroups.map(group => (
+          <GroupBlock
+            key={group.key}
+            group={group}
+            groupBy={groupBy}
+            selectedIds={selectedIds}
+            focusedItemId={focusedItemId}
+            onToggleItem={toggleSelect}
+            onFocusItem={setFocusedItemId}
+            bulking={bulking}
+            onApproveAll={async () => {
+              setBulking(true);
+              await wapi('/api/approvals/bulk-apply', {
+                method: 'POST',
+                body: JSON.stringify({ queueIds: group.items.map(i => i.id), actor: 'ui' }),
+              });
+              setBulking(false);
+              await load();
+            }}
+            onApproveItem={approveItem}
+            onRejectItem={rejectItem}
+            onEditItem={editItem}
+          />
+        ))}
+      </div>
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex items-center justify-between mt-3 text-xs text-editorial-muted">
+        <div className="flex items-center justify-between mt-4 text-xs text-editorial-muted">
           <button onClick={() => setPage(p => Math.max(0, p - 1))} disabled={page === 0}
             className="px-3 py-1.5 border border-cream-border rounded hover:bg-cream-dark transition-colors disabled:opacity-30">
             ← Previous
@@ -421,57 +536,61 @@ function GroupBlock({
   onEditItem:    (id: string, val: string) => Promise<void>;
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const allInGroup = group.items.length > 0 && group.items.every(i => selectedIds.includes(i.id));
 
   return (
-    <>
-      <div className="flex items-center gap-3 px-4 py-2 bg-cream-dark/50 border-b border-cream-border/80">
-        <input type="checkbox" checked={allInGroup}
-          onChange={() => group.items.forEach(i => onToggleItem(i.id))}
-          className="accent-navy w-3.5 h-3.5 shrink-0" />
+    <div className="bg-white rounded border border-cream-border overflow-hidden">
+      {/* Group header */}
+      <div className="flex items-center gap-3 px-4 py-2.5 bg-cream-dark/50 border-b border-cream-border/80">
         <button onClick={() => setCollapsed(c => !c)}
           className="flex items-center gap-2 flex-1 min-w-0 text-left">
+          {collapsed
+            ? <ChevronRight size={13} className="text-editorial-muted shrink-0" />
+            : <ChevronDown  size={13} className="text-editorial-muted shrink-0" />
+          }
           <span className="text-xs font-semibold text-navy truncate">{group.title}</span>
           {group.subtitle && (
             <span className="text-2xs text-editorial-muted bg-cream border border-cream-border px-1.5 py-0.5 rounded shrink-0">
               {group.subtitle}
             </span>
           )}
-          <span className="text-2xs text-editorial-muted shrink-0">
+          <span className="text-2xs text-editorial-muted/60 shrink-0">
             {group.itemCount} change{group.itemCount !== 1 ? 's' : ''}
           </span>
-          {collapsed
-            ? <ChevronRight size={12} className="text-editorial-muted shrink-0" />
-            : <ChevronDown  size={12} className="text-editorial-muted shrink-0" />
-          }
         </button>
         <button onClick={onApproveAll} disabled={bulking}
           className="text-xs text-rust font-semibold hover:underline disabled:opacity-50 shrink-0">
-          Approve All
+          Approve all
         </button>
       </div>
 
-      {!collapsed && group.items.map(item => (
-        <ItemRow
-          key={item.id}
-          item={item}
-          groupBy={groupBy}
-          checked={selectedIds.includes(item.id)}
-          focused={focusedItemId === item.id}
-          onSelect={() => onToggleItem(item.id)}
-          onFocus={() => onFocusItem(item.id)}
-          onApprove={() => onApproveItem(item.id)}
-          onReject={() => onRejectItem(item.id)}
-          onEdit={val => onEditItem(item.id, val)}
-        />
-      ))}
-    </>
+      {/* Cards */}
+      {!collapsed && (
+        <div className="divide-y divide-cream-border/40">
+          {group.items.map(item => (
+            <SuggestionCard
+              key={item.id}
+              item={item}
+              groupBy={groupBy}
+              checked={selectedIds.includes(item.id)}
+              focused={focusedItemId === item.id}
+              onSelect={() => onToggleItem(item.id)}
+              onFocus={() => onFocusItem(item.id)}
+              onApprove={() => onApproveItem(item.id)}
+              onReject={() => onRejectItem(item.id)}
+              onEdit={val => onEditItem(item.id, val)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
-// ─── Item Row ─────────────────────────────────────────────────────────────────
+// ─── Suggestion Card ──────────────────────────────────────────────────────────
 
-function ItemRow({
+type HistoryEntry = { id: string; timestamp: string; suggestion?: { proposedValue?: unknown } };
+
+function SuggestionCard({
   item, groupBy, checked, focused,
   onSelect, onFocus, onApprove, onReject, onEdit,
 }: {
@@ -485,86 +604,196 @@ function ItemRow({
   onReject:  () => void;
   onEdit:    (v: string) => Promise<void>;
 }) {
-  const [acting, setActing]   = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [editVal, setEditVal] = useState(fmtVal(item.suggestion.proposedValue));
+  const [acting, setActing]         = useState(false);
+  const [editing, setEditing]       = useState(false);
+  const [editVal, setEditVal]       = useState(fmtVal(item.suggestion.proposedValue));
+  const [showInfo, setShowInfo]     = useState(false);
+  const [historyOpen, setHistoryOpen]   = useState(false);
+  const [historyItems, setHistoryItems] = useState<HistoryEntry[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
   useEffect(() => { if (editing) textareaRef.current?.focus(); }, [editing]);
 
+  const currentStr = fmtVal(item.suggestion.currentValue);
+  const isEmpty    = !item.suggestion.currentValue || currentStr === '—';
+  const verb       = isEmpty ? 'Add' : 'Rewrite';
+  const conf       = item.suggestion.confidence ?? 0;
+
+  const dotColor = conf >= 85 ? 'bg-emerald-500' : conf >= 60 ? 'bg-amber-400' : 'bg-red-400';
   const label    = groupBy === 'product' ? humanField(item.suggestion.field) : item.productTitle;
-  const sublabel = groupBy === 'field'   ? (item.productType || '')           : '';
 
   async function act(fn: () => void | Promise<void>) {
     setActing(true);
     try { await fn(); } finally { setActing(false); }
   }
 
+  async function toggleHistory() {
+    const opening = !historyOpen;
+    setHistoryOpen(opening);
+    if (opening && historyItems === null) {
+      setHistoryLoading(true);
+      try {
+        const params = new URLSearchParams({
+          entityId: item.suggestion.entityId,
+          field:    item.suggestion.field,
+          action:   'suggestion_replaced',
+          limit:    '5',
+        });
+        const data = await wapi<{ entries: HistoryEntry[] }>(`/api/audit-log?${params}`);
+        setHistoryItems(data?.entries ?? []);
+      } catch {
+        setHistoryItems([]);
+      } finally {
+        setHistoryLoading(false);
+      }
+    }
+  }
+
   return (
     <div
       onClick={onFocus}
-      className={`grid items-start gap-3 px-4 py-2 border-b border-cream-border/40 transition-colors cursor-pointer ${
+      className={`px-4 py-3 transition-colors cursor-pointer ${
         focused ? 'bg-navy/5' : 'hover:bg-cream-dark/20'
-      } ${acting ? 'opacity-50 pointer-events-none' : ''}`}
-      style={{ gridTemplateColumns: COL }}>
+      } ${acting ? 'opacity-50 pointer-events-none' : ''}`}>
 
-      <input type="checkbox" checked={checked}
-        onChange={e => { e.stopPropagation(); onSelect(); }}
-        className="mt-1 accent-navy w-3.5 h-3.5 shrink-0 cursor-pointer" />
+      <div className="flex items-start gap-3">
 
-      <div className="min-w-0 pt-0.5">
-        <p className="text-xs font-medium text-navy truncate">{label}</p>
-        {sublabel && <p className="text-2xs text-editorial-muted/60 truncate">{sublabel}</p>}
-      </div>
+        {/* Checkbox */}
+        <input type="checkbox" checked={checked}
+          onChange={e => { e.stopPropagation(); onSelect(); }}
+          className="mt-1 accent-navy w-3.5 h-3.5 shrink-0 cursor-pointer" />
 
-      <p className="text-xs text-editorial-muted/40 line-through leading-relaxed pt-0.5 truncate">
-        {fmtVal(item.suggestion.currentValue) || '—'}
-      </p>
+        <div className="flex-1 min-w-0">
 
-      {!editing ? (
-        <div className="pt-0.5 min-w-0">
-          <p className="text-xs text-navy leading-relaxed line-clamp-2">
-            {fmtVal(item.suggestion.proposedValue)}
-          </p>
-          {item.suggestion.rationale && (
-            <p className="text-2xs text-editorial-muted/50 italic mt-0.5 line-clamp-1">
-              {item.suggestion.rationale}
+          {/* Top row: verb + field + confidence dot + info icon */}
+          <div className="flex items-center gap-2 mb-2">
+            <span className={`text-2xs font-semibold px-1.5 py-0.5 rounded shrink-0 ${
+              isEmpty
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border border-amber-200'
+            }`}>
+              {verb}
+            </span>
+
+            <span className="text-xs font-medium text-navy truncate">{label}</span>
+
+            <div className="ml-auto flex items-center gap-2 shrink-0" onClick={e => e.stopPropagation()}>
+              {/* Confidence dot */}
+              <div
+                className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`}
+                title={`Confidence: ${conf}%`}
+              />
+              {/* Info icon */}
+              <button
+                onClick={() => setShowInfo(s => !s)}
+                className={`transition-colors ${showInfo ? 'text-navy' : 'text-editorial-muted/30 hover:text-editorial-muted'}`}
+                title="Show rationale">
+                <Info size={12} />
+              </button>
+            </div>
+          </div>
+
+          {/* Info panel (confidence + rationale) */}
+          {showInfo && (
+            <div className="mb-2.5 px-2.5 py-2 bg-cream-dark rounded text-2xs text-editorial-muted space-y-0.5">
+              <div className="flex items-center gap-1.5">
+                <div className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                <span className="font-medium">Confidence: {conf}%</span>
+              </div>
+              {item.suggestion.rationale && (
+                <p className="text-editorial-muted/70 leading-relaxed">{item.suggestion.rationale}</p>
+              )}
+            </div>
+          )}
+
+          {/* Proposed value */}
+          {!editing ? (
+            <p className="text-xs text-navy leading-relaxed mb-1.5 whitespace-pre-line line-clamp-4">
+              {fmtVal(item.suggestion.proposedValue)}
+            </p>
+          ) : (
+            <div className="space-y-1.5 mb-1.5" onClick={e => e.stopPropagation()}>
+              <textarea ref={textareaRef} value={editVal} onChange={e => setEditVal(e.target.value)} rows={4}
+                className="w-full text-xs text-navy border border-rust/40 rounded px-2 py-1.5 outline-none resize-none focus:border-rust/70 bg-cream" />
+              <div className="flex gap-1.5">
+                <button onClick={() => act(async () => { await onEdit(editVal); setEditing(false); })}
+                  className="flex items-center gap-1 text-xs bg-rust text-white px-2.5 py-1 rounded hover:bg-rust-dark transition-colors">
+                  <Save size={10} /> Save
+                </button>
+                <button onClick={() => { setEditing(false); setEditVal(fmtVal(item.suggestion.proposedValue)); }}
+                  className="text-xs border border-cream-border text-editorial-text px-2.5 py-1 rounded hover:bg-cream-dark transition-colors">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Current value (struck-through, only when non-empty) */}
+          {!isEmpty && !editing && (
+            <p className="text-2xs text-editorial-muted/40 line-through leading-relaxed mb-2 truncate">
+              was: {currentStr}
             </p>
           )}
-        </div>
-      ) : (
-        <div className="space-y-1.5 pt-0.5" onClick={e => e.stopPropagation()}>
-          <textarea ref={textareaRef} value={editVal} onChange={e => setEditVal(e.target.value)} rows={3}
-            className="w-full text-xs text-navy border border-rust/40 rounded px-2 py-1.5 outline-none resize-none focus:border-rust/70 bg-cream" />
-          <div className="flex gap-1.5">
-            <button onClick={() => act(async () => { await onEdit(editVal); setEditing(false); })}
-              className="flex items-center gap-1 text-xs bg-rust text-white px-2 py-1 rounded hover:bg-rust-dark transition-colors">
-              <Save size={10} /> Save
-            </button>
-            <button onClick={() => { setEditing(false); setEditVal(fmtVal(item.suggestion.proposedValue)); }}
-              className="text-xs border border-cream-border text-editorial-text px-2 py-1 rounded hover:bg-cream-dark transition-colors">
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
 
-      <div className="flex items-center gap-2.5 pt-0.5 justify-end" onClick={e => e.stopPropagation()}>
-        {acting ? (
-          <Loader2 size={12} className="animate-spin text-editorial-muted" />
-        ) : (
-          <>
-            <button onClick={() => act(onApprove)}
-              className="text-xs text-emerald-600 hover:underline font-medium">Approve</button>
-            {!editing && (
-              <button onClick={() => setEditing(true)}
-                className="text-editorial-muted hover:text-navy transition-colors">
-                <Pencil size={11} />
-              </button>
-            )}
-            <button onClick={() => act(onReject)}
-              className="text-xs text-red-500 hover:underline">Reject</button>
-          </>
-        )}
+          {/* Footer: history disclosure + actions */}
+          <div className="flex items-center gap-3 mt-1" onClick={e => e.stopPropagation()}>
+
+            {/* History toggle */}
+            <button onClick={toggleHistory}
+              className="flex items-center gap-1 text-2xs text-editorial-muted/40 hover:text-editorial-muted transition-colors">
+              {historyOpen
+                ? <ChevronDown size={10} />
+                : <ChevronRight size={10} />}
+              previous proposals
+            </button>
+
+            {/* Actions */}
+            <div className="ml-auto flex items-center gap-3">
+              {acting ? (
+                <Loader2 size={12} className="animate-spin text-editorial-muted" />
+              ) : (
+                <>
+                  <button onClick={() => act(onApprove)}
+                    className="text-xs text-emerald-600 hover:text-emerald-700 font-medium transition-colors">
+                    Approve
+                  </button>
+                  {!editing && (
+                    <button onClick={() => setEditing(true)}
+                      className="text-editorial-muted/40 hover:text-navy transition-colors">
+                      <Pencil size={11} />
+                    </button>
+                  )}
+                  <button onClick={() => act(onReject)}
+                    className="text-xs text-red-400 hover:text-red-600 transition-colors">
+                    Reject
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* History entries */}
+          {historyOpen && (
+            <div className="mt-2 space-y-1">
+              {historyLoading && (
+                <p className="text-2xs text-editorial-muted/40 italic">Loading…</p>
+              )}
+              {!historyLoading && historyItems !== null && historyItems.length === 0 && (
+                <p className="text-2xs text-editorial-muted/40 italic">No previous proposals recorded.</p>
+              )}
+              {!historyLoading && historyItems?.map(h => (
+                <div key={h.id} className="flex items-start justify-between gap-2 px-2.5 py-1.5 bg-cream rounded text-2xs text-editorial-muted/60">
+                  <span className="line-clamp-2 leading-relaxed">
+                    {fmtVal(h.suggestion?.proposedValue) || '—'}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap">{timeAgo(h.timestamp)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+        </div>
       </div>
     </div>
   );
