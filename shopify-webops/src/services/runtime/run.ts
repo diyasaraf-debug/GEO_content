@@ -150,6 +150,11 @@ export async function executeRun(options: {
           if (value === undefined || value === null) continue;
           if (typeof value === "string" && value.trim() === "") continue;
           if (Array.isArray(value) && value.length === 0) continue;
+          // JSON-typed metafields (e.g. custom.clinical_results) sometimes
+          // get a `{}` from the model when no real data exists. Treat as
+          // empty so we don't queue a vacuous suggestion.
+          if (typeof value === "object" && !Array.isArray(value) &&
+              Object.keys(value as Record<string, unknown>).length === 0) continue;
           const change: SuggestedChange = {
             workflowKey: `ai_metafield_fill:${fullKey}`,
             entityType: "product",

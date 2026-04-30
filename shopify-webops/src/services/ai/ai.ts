@@ -741,12 +741,20 @@ Return JSON only.`;
   );
   // Confidence: 80 if the answer is non-empty + grounded; 40 if empty
   // (the model declined to guess, which is the right behaviour but
-  // shouldn't auto-apply).
+  // shouldn't auto-apply). Empty includes:
+  //   - empty array (list.* types)
+  //   - empty / whitespace-only string
+  //   - empty object {} or null  — JSON-typed fields like
+  //     custom.clinical_results sometimes get a `{}` from the model
+  //     when no real data exists; treat as empty so it gets filtered.
   try {
     const obj = JSON.parse(draft.text);
-    const isEmpty = isList
-      ? Array.isArray(obj.value) && obj.value.length === 0
-      : typeof obj.value === "string" && obj.value.trim() === "";
+    const v = obj.value;
+    const isEmpty =
+      v === null || v === undefined
+      || (Array.isArray(v) && v.length === 0)
+      || (typeof v === "string" && v.trim() === "")
+      || (typeof v === "object" && !Array.isArray(v) && Object.keys(v as Record<string, unknown>).length === 0);
     draft.confidence = isEmpty ? 40 : 80;
   } catch {
     draft.confidence = 30;
