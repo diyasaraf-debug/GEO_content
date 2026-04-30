@@ -279,7 +279,13 @@ export async function runBlogDateRefresh(days = 7): Promise<BlogRefreshRun> {
   saveConfig(config);
 
   try {
-    const stores = loadStoreCredentials();
+    // Defensive: explicitly skip non-Shopify brands. Today loadStoreCredentials
+    // only returns brands defined in BRAND_DEFINITIONS (which doesn't include
+    // Mamaearth — it's on WordPress) so this is belt-and-suspenders. Listed
+    // by name so any future BRAND_DEFINITIONS edit can't accidentally
+    // re-include them.
+    const NON_SHOPIFY_BRANDS = new Set(["Mamaearth"]);
+    const stores = loadStoreCredentials().filter((s) => !NON_SHOPIFY_BRANDS.has(s.brand));
     if (stores.length === 0) throw new Error("No Shopify store credentials configured.");
 
     for (const store of stores) {
@@ -299,6 +305,21 @@ export async function runBlogDateRefresh(days = 7): Promise<BlogRefreshRun> {
         const found = await fetchArticlesForBlog(store.domain, token, blog.id, blog.title, blog.handle, store.brand, sinceDate);
         articles.push(...found);
       }
+
+      // Path filter: only refresh articles whose URL contains /news/ or
+      // /faq/. Other blog paths (vendor partnerships, archived series,
+      // legacy categories) are left untouched.
+      const URL_FILTER_RE = /\/(news|faq)\//i;
+      const beforeFilter = articles.length;
+      const kept = articles.filter((a) => URL_FILTER_RE.test(a.articleUrl));
+      const dropped = beforeFilter - kept.length;
+      if (dropped > 0) {
+        console.log(
+          `[blog-refresh] ${store.brand}: filtered out ${dropped} of ${beforeFilter} articles (kept only /news/ or /faq/ paths)`,
+        );
+      }
+      articles.length = 0;
+      articles.push(...kept);
 
       // Preserve original published date from history
       for (const article of articles) {

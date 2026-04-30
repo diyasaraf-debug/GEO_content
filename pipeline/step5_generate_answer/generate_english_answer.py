@@ -827,13 +827,30 @@ def post_process_answer(
                 break
 
     # ── Step 3.5: SEO referral-link policy ──
-    # Cap external (non-own-brand) anchors to ONE per page and add
-    # rel="nofollow noopener". Internal brand links pass through. Same
-    # rule the retroactive scrub uses, applied at generation so future
-    # answers are clean by construction.
+    # Open one connection at the project-root data/ path and reuse it for
+    # both the referral-policy tier lookup and the related-reading scan.
+    # Previous code opened a connection at __file__.parent/data which
+    # resolves to pipeline/step5_generate_answer/data/ — that path doesn't
+    # exist, so related-reading was silently failing. The DB lives at
+    # <project_root>/data/bpc_pipeline.db (three .parent calls up).
+    import sqlite3 as _sqlite3
+    from pathlib import Path as _Path
+    _db = _Path(__file__).resolve().parent.parent.parent / "data" / "bpc_pipeline.db"
+    _conn: Optional[_sqlite3.Connection] = None
+    try:
+        _conn = _sqlite3.connect(_db) if _db.exists() else None
+    except Exception:
+        _conn = None
+
+    # Tier-based external-anchor policy: keep ALL tier1+tier2 citations
+    # (with rel="nofollow noopener" added), unwrap tier3 / unknown /
+    # competitor-brand anchors. `_conn` is REQUIRED for the tier lookup
+    # against the `sources` table — without it the policy silently falls
+    # back to legacy "keep first external only" mode and tier2 citations
+    # get unwrapped.
     try:
         from pipeline.shared.seo_link_policy import enforce_referral_policy
-        answer_html, _ = enforce_referral_policy(answer_html)
+        answer_html, _ = enforce_referral_policy(answer_html, _conn)
     except Exception as _e:
         print(f"  [referral-policy] skipped: {_e}")
 
@@ -841,19 +858,17 @@ def post_process_answer(
     # Append up to 3 internal links to topically-related published pages.
     # Idempotent (re-runs replace the block) so freshly published siblings
     # auto-percolate into older answers via the retroactive script.
-    if research_id:
+    if research_id and _conn is not None:
         try:
             from pipeline.step5_generate_answer.generate_related_reading import append_related_reading
-            import sqlite3 as _sqlite3
-            from pathlib import Path as _Path
-            _db = _Path(__file__).resolve().parent / "data" / "bpc_pipeline.db"
-            _conn = _sqlite3.connect(_db)
             answer_html, _ = append_related_reading(
                 answer_html, _conn, research_id, brand, count=3,
             )
-            _conn.close()
         except Exception as _e:
             print(f"  [related-reading] skipped: {_e}")
+
+    if _conn is not None:
+        _conn.close()
 
     result["answer"] = answer_html
     if conflicts:
