@@ -195,19 +195,28 @@ export async function executeRun(options: {
       }
     }
 
-    // Apply safe changes to the product in local state
+    // Apply safe changes to the product. We delegate to
+    // applyApprovedSuggestion (the same path the human-approve flow uses)
+    // so we get full coverage across product metafields / variant titles /
+    // image alt text in one place — `applySafeChanges` in workflows.ts
+    // historically only knew how to write image alt text, which silently
+    // dropped product-metafield writes from the auto-apply path.
     if (safe.length > 0) {
-      const mockResult = {
-        workflowKey: `run:${product.id}`,
-        trigger: "product_updated" as WorkflowTrigger,
-        changes: safe,
-        issues: []
-      };
-      const updatedProduct = applySafeChanges({ ...product }, mockResult);
-      state = saveState({
-        ...state,
-        products: state.products.map((p) => (p.id === updatedProduct.id ? updatedProduct : p))
-      });
+      const { applyApprovedSuggestion } = await import("../approvals/approval-execution.ts");
+      for (const change of safe) {
+        try {
+          await applyApprovedSuggestion(change, {
+            brand: (product as { brand?: string }).brand ?? "",
+            actor: options.actor ?? "run-auto-apply"
+          });
+        } catch (err) {
+          errors.push({
+            productId: product.id,
+            error: `auto-apply failed for ${change.field}: ${err instanceof Error ? err.message : String(err)}`
+          });
+        }
+      }
+      state = loadState(); // reload — applyApprovedSuggestion saves state internally
       autoApplied.push(...safe);
     }
 
