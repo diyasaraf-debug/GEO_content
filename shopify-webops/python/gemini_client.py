@@ -1,6 +1,8 @@
+import io
 import json
 import os
 import sys
+import urllib.request
 
 _genai_import_error = None
 try:
@@ -18,8 +20,15 @@ except Exception as exc:  # pragma: no cover - optional dependency
     gcs_storage = None
     _gcs_import_error = exc
 
+_pil_import_error = None
+try:
+    from PIL import Image as PILImage
+except Exception as exc:  # pragma: no cover - optional dependency
+    PILImage = None
+    _pil_import_error = exc
 
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-pro-preview")
+
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.1-pro-preview")
 GEMINI_FLASH_MODEL = os.environ.get("GEMINI_FLASH_MODEL", "gemini-2.5-flash")
 SERVICE_ACCOUNT_PATH = os.environ.get(
     "GOOGLE_APPLICATION_CREDENTIALS",
@@ -51,6 +60,14 @@ def _configure():
     _configured = True
 
 
+def _fetch_image(url, timeout=15):
+    if PILImage is None:
+        raise RuntimeError(f"Pillow unavailable: {_pil_import_error}")
+    with urllib.request.urlopen(url, timeout=timeout) as resp:
+        data = resp.read()
+    return PILImage.open(io.BytesIO(data))
+
+
 def generate(payload):
     _configure()
 
@@ -58,11 +75,15 @@ def generate(payload):
     system = payload.get("system", "")
     prefer_flash = bool(payload.get("prefer_flash", False))
     response_mime_type = payload.get("response_mime_type")
+    response_schema = payload.get("response_schema")
+    image_urls = payload.get("image_urls") or []
     model_name = payload.get("model") or (GEMINI_FLASH_MODEL if prefer_flash else GEMINI_MODEL)
 
     generation_config = {}
     if response_mime_type:
         generation_config["response_mime_type"] = response_mime_type
+    if response_schema:
+        generation_config["response_schema"] = response_schema
 
     model = genai.GenerativeModel(
         model_name=model_name,
@@ -70,7 +91,21 @@ def generate(payload):
         generation_config=generation_config or None,
     )
 
-    response = model.generate_content(prompt)
+    if image_urls:
+        parts = []
+        for url in image_urls:
+            try:
+                parts.append(_fetch_image(url))
+            except Exception as exc:
+                return {
+                    "ok": False,
+                    "error": f"Failed to fetch image {url}: {exc}",
+                }
+        parts.append(prompt)
+        response = model.generate_content(parts)
+    else:
+        response = model.generate_content(prompt)
+
     text = getattr(response, "text", None)
     if not text and getattr(response, "candidates", None):
         parts = response.candidates[0].content.parts

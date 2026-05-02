@@ -100,9 +100,9 @@ def main():
             conn.execute(
                 """INSERT INTO answers
                    (research_id, query_id, language, canonical_answer_id, title,
-                    seo_slug, answer_html, brand, generated_by_model,
+                    seo_slug, answer_html, brand, generated_by_model, author_name,
                     review_status, related_articles_json)
-                   VALUES (?, ?, 'hinglish', ?, ?, ?, ?, ?, ?, 'pending_review', ?)""",
+                   VALUES (?, ?, 'hinglish', ?, ?, ?, ?, ?, ?, 'Dr. Saugata Dutta', 'pending_review', ?)""",
                 (
                     en["research_id"], en.get("query_id"),
                     en["id"],

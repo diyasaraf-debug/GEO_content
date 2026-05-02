@@ -1,0 +1,87 @@
+{%- comment -%}
+  Language tabs for Shopify blog listings — drop into the brand theme on
+  the blog template. Reads `?lang=` from the URL and filters articles
+  whose `tags` contains `lang:<code>`.
+
+  Install:
+    1. Save this file as snippets/lang-tabs.liquid in the theme.
+    2. In templates/blog.liquid (or sections/main-blog.liquid),
+       at the very top of the article-list region, render it:
+         {% render 'lang-tabs' %}
+    3. Wrap your existing article loop with the language filter:
+         {%- assign current_lang = request.query | default: 'en' -%}
+         {%- for article in blog.articles -%}
+           {%- assign lang_tag = 'lang:' | append: current_lang -%}
+           {%- if article.tags contains lang_tag -%}
+             … existing article card …
+           {%- endif -%}
+         {%- endfor -%}
+
+  Trigger surface: /blogs/faq and /blogs/news on Aqualogica.
+  Languages shown reflect what's currently published — drop or add
+  entries as more languages go live.
+{%- endcomment -%}
+
+{%- assign current_lang = request.query | default: 'en' -%}
+{%- assign LANGS = 'en,hi,hinglish' | split: ',' -%}
+
+<nav class="lang-tabs" role="tablist" aria-label="Filter by language">
+  {%- for code in LANGS -%}
+    {%- if code == current_lang -%}
+      {%- assign is_active = true -%}
+    {%- else -%}
+      {%- assign is_active = false -%}
+    {%- endif -%}
+
+    {%- case code -%}
+      {%- when 'en' -%}{%- assign label = 'English' -%}
+      {%- when 'hi' -%}{%- assign label = 'हिन्दी' -%}
+      {%- when 'hinglish' -%}{%- assign label = 'Hinglish' -%}
+      {%- when 'ta' -%}{%- assign label = 'தமிழ்' -%}
+      {%- when 'bn' -%}{%- assign label = 'বাংলা' -%}
+      {%- when 'mr' -%}{%- assign label = 'मराठी' -%}
+      {%- when 'gu' -%}{%- assign label = 'ગુજરાતી' -%}
+      {%- when 'kn' -%}{%- assign label = 'ಕನ್ನಡ' -%}
+      {%- when 'ml' -%}{%- assign label = 'മലയാളം' -%}
+      {%- when 'pa' -%}{%- assign label = 'ਪੰਜਾਬੀ' -%}
+      {%- when 'te' -%}{%- assign label = 'తెలుగు' -%}
+      {%- else -%}{%- assign label = code -%}
+    {%- endcase -%}
+
+    <a
+      href="?lang={{ code }}"
+      role="tab"
+      aria-selected="{{ is_active }}"
+      class="lang-tabs__item {% if is_active %}lang-tabs__item--active{% endif %}"
+    >{{ label }}</a>
+  {%- endfor -%}
+</nav>
+
+<style>
+  .lang-tabs {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid #e5e0d8;
+    margin: 24px 0 32px 0;
+    overflow-x: auto;
+  }
+  .lang-tabs__item {
+    padding: 12px 20px;
+    text-decoration: none;
+    color: #6b6357;
+    font-size: 14px;
+    font-weight: 500;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+    transition: color 0.15s ease, border-color 0.15s ease;
+  }
+  .lang-tabs__item:hover {
+    color: #1f2937;
+  }
+  .lang-tabs__item--active {
+    color: #1f2937;
+    border-bottom-color: #b34a2c;
+    font-weight: 600;
+  }
+</style>

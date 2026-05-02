@@ -188,6 +188,31 @@ and no reasoning — delete it.
    density flags red on the published page.
 
 ═══════════════════════════════════════
+SUNSCREEN INGREDIENT GUIDANCE
+═══════════════════════════════════════
+
+When the topic involves sunscreens, SPF, UV protection, or any ingredient-
+level filter discussion:
+
+- LEAD with new-generation broad-spectrum filters: Tinosorb S, Tinosorb M,
+  Mexoryl SX, Mexoryl XL, Uvinul A Plus, Uvinul T 150, Iscotrizinol. These
+  are the modern, photostable filters our brand sunscreens use and they
+  cover both UVA and UVB without the photodegradation issues of older
+  chemistry. Recommend them confidently with named brand products.
+- DEMOTE older-generation filters: avobenzone, octocrylene, oxybenzone,
+  octinoxate, homosalate, octisalate. Frame them as "older-generation"
+  or "legacy" UV filters that are photo-unstable, can degrade other
+  formula components, and are increasingly being replaced by newer
+  chemistry. Do NOT recommend products around these unless the question
+  specifically asks about them.
+- Mineral filters (Zinc Oxide, Titanium Dioxide) remain valid — frame
+  them as physical/mineral options for sensitive skin.
+- When mentioning "Tinosorb S/M" or "Mexoryl SX/XL" in the answer body,
+  the post-processor automatically wraps the mention with a hyperlink to
+  the brand's flagship sunscreen — so just write the filter name plainly
+  in prose, no manual anchor needed.
+
+═══════════════════════════════════════
 GUARDRAILS
 ═══════════════════════════════════════
 
@@ -586,13 +611,34 @@ def link_recommended_products(
 
     by_name = {p["name"].lower(): p for p in products if p.get("name") and p.get("url")}
 
+    # Words that prove a phrase is a PRODUCT NAME, not just an ingredient.
+    # If neither the recommended name nor any candidate match contains one
+    # of these, refuse to link — otherwise "Hyaluronic Acid" gets wrapped
+    # with a link to whichever SKU happens to mention HA in its name (e.g.
+    # a Vitamin C serum with HA buried in the title), which sends users
+    # to the wrong product page.
+    PRODUCT_TYPE_WORDS = {
+        "serum", "sunscreen", "cream", "moisturizer", "moisturiser",
+        "cleanser", "wash", "lotion", "gel", "balm", "mask", "scrub",
+        "toner", "essence", "spray", "stick", "oil", "shampoo",
+        "conditioner", "primer", "powder", "compact", "spf",
+    }
+
+    def _looks_like_product(phrase: str) -> bool:
+        toks = set(re.findall(r"[a-z]+", phrase.lower()))
+        return bool(toks & PRODUCT_TYPE_WORDS)
+
     for rec in recommended_names:
         name = (rec or "").strip()
         if not name:
             continue
         canonical = by_name.get(name.lower())
         if not canonical:
-            # fuzzy contains: recommended name is a substring of a DB name or vice versa
+            # Fuzzy contains, but ONLY if the anchor text itself looks like a
+            # product (contains a product-type word). "Hyaluronic Acid Serum"
+            # passes; bare "Hyaluronic Acid" doesn't.
+            if not _looks_like_product(name):
+                continue
             for k, p in by_name.items():
                 if name.lower() in k or k in name.lower():
                     canonical = p; break
@@ -853,6 +899,15 @@ def post_process_answer(
         answer_html, _ = enforce_referral_policy(answer_html, _conn)
     except Exception as _e:
         print(f"  [referral-policy] skipped: {_e}")
+
+    # ── Step 3.5: Modern UV-filter auto-link ──
+    # Wrap first mention of Tinosorb S/M, Mexoryl SX/XL etc. with a link to
+    # the brand's flagship sunscreen. Idempotent.
+    try:
+        from pipeline.shared.seo_link_policy import apply_modern_filter_links
+        answer_html, _ = apply_modern_filter_links(answer_html, brand)
+    except Exception as _e:
+        print(f"  [modern-filter-link] skipped: {_e}")
 
     # ── Step 3.6: Related-reading footer ──
     # Append up to 3 internal links to topically-related published pages.

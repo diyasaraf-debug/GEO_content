@@ -51,6 +51,8 @@ export type ManagedValue<T = string | boolean | number | string[]> = {
   reviewed: boolean;
 };
 
+export type FillMethod = "ai" | "ocr" | "manual";
+
 export type MetafieldDefinition = {
   namespace: string;
   key: string;
@@ -62,13 +64,13 @@ export type MetafieldDefinition = {
   overwritePolicy: "never_overwrite_manual" | "allow_if_empty" | "allow_if_auto";
   visibility: VisibilityFlags;
   lockState: LockState;
+  fillMethod: FillMethod;
 };
 
 export type ProductImage = {
   id: string;
   url: string;
   altText?: ManagedValue<string>;
-  description?: ManagedValue<string>;
   imageType?: string;
 };
 
@@ -81,6 +83,7 @@ export type Variant = {
   priceInr?: number;
   inventoryQuantity?: number;
   barcode?: string;
+  inventoryItemId?: string;
 };
 
 export type Product = {
@@ -126,6 +129,12 @@ export type SuggestedChange = {
   reviewRequirement: ReviewRequirement;
   rationale: string;
   provenance: Provenance;
+  /**
+   * Optional side-channel payload needed at apply-time but not for display.
+   * Example: sptCategory suggestion keeps the human-readable fullName in
+   * proposedValue (for UI) and the Shopify GID in metadata.categoryId.
+   */
+  metadata?: Record<string, unknown>;
 };
 
 export type WorkflowTrigger =
@@ -234,8 +243,11 @@ export type AuditAction =
   | "workflow_run"
   | "approval_applied"
   | "approval_rejected"
+  | "suggestion_replaced"
   | "shopify_sync"
-  | "manual_update";
+  | "manual_update"
+  | "webhook_received"
+  | "app_uninstalled";
 
 export type AuditLogEntry = {
   id: string;
@@ -302,12 +314,17 @@ export type RollbackFilters = {
   queueId?: string;
 };
 
-export type RunCategory = "content" | "structure" | "data" | "advanced";
+export type RunCategory = "content" | "structure" | "data" | "advanced" | "breadcrumbs";
+
+type RunScopeBase = {
+  brand?: string;
+  maxProducts?: number;
+};
 
 export type RunScope =
-  | { type: "all" }
-  | { type: "byType"; productType: string }
-  | { type: "byProduct"; productIds: string[] };
+  | (RunScopeBase & { type: "all" })
+  | (RunScopeBase & { type: "byType"; productType: string })
+  | (RunScopeBase & { type: "byProduct"; productIds: string[] });
 
 export type RunSession = {
   id: string;

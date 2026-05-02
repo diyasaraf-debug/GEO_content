@@ -16,6 +16,16 @@ const statusStyles: Record<string, string> = {
   draft: 'text-editorial-muted bg-cream-dark',
 };
 
+function formatApprovedAt(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const today = new Date();
+  const isToday = d.toDateString() === today.toDateString();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (isToday) return time;
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${time}`;
+}
+
 const groupLabels: Record<string, string> = {
   core_queries: 'Core',
   comparison_queries: 'Compare',
@@ -210,8 +220,13 @@ function AnswerPane({
           >
             <Code2 size={11} /> Schema
           </button>
-          <span className={`text-2xs font-medium px-2 py-0.5 rounded-full ${statusStyles[status]}`}>
+          <span className={`text-2xs font-medium px-2 py-0.5 rounded-full ${statusStyles[status]}`}
+            title={answer.approved_at ? `Approved ${answer.approved_at}` : undefined}>
             {status.replace(/_/g, ' ')}
+            {status === 'approved' && answer.approval_source ? ` (${answer.approval_source})` : ''}
+            {status === 'approved' && answer.approved_at ? (
+              <span className="ml-1 opacity-60">· {formatApprovedAt(answer.approved_at)}</span>
+            ) : null}
           </span>
         </div>
       </div>
@@ -251,7 +266,7 @@ function AnswerPane({
 
       {/* Actions — clear approve/revise/publish */}
       <div className="flex items-center gap-2 mt-3 pt-2 border-t border-cream-border">
-        {status !== 'approved' && (
+        {status !== 'approved' && status !== 'published' && (
           <button
             onClick={() => onApprove(answer.id)}
             className="flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded"
@@ -259,17 +274,35 @@ function AnswerPane({
             <Check size={12} /> Approve
           </button>
         )}
-        <button
-          onClick={() => onReject(answer.id)}
-          className="flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700"
-        >
-          <X size={12} /> Revise
-        </button>
         {status === 'approved' && (
+          <span className="flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded"
+            title={answer.approved_at ? `Approved ${answer.approved_at}` : undefined}>
+            <Check size={12} /> Approved{answer.approval_source ? ` (${answer.approval_source})` : ''}
+            {answer.approved_at ? <span className="opacity-60 font-normal ml-1">· {formatApprovedAt(answer.approved_at)}</span> : null}
+          </span>
+        )}
+        {status !== 'published' && (
+          <button
+            onClick={() => onReject(answer.id)}
+            className="flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700"
+          >
+            <X size={12} /> Revise
+          </button>
+        )}
+        {status === 'approved' && !answer._publishing && !answer.published_url && (
           <button onClick={() => onPublish(answer.id)}
             className="flex items-center gap-1 text-xs font-medium text-rust hover:text-rust-light ml-auto bg-rust/5 px-2.5 py-1 rounded">
             <Send size={11} /> Publish
           </button>
+        )}
+        {answer._publishing && !answer.published_url && (
+          <span className="text-2xs text-editorial-muted italic ml-auto">Publishing…</span>
+        )}
+        {answer.published_url && (
+          <a href={answer.published_url} target="_blank" rel="noopener noreferrer"
+             className="flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800 ml-auto">
+            <ExternalLink size={11} /> Published
+          </a>
         )}
       </div>
     </div>

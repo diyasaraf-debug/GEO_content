@@ -30,7 +30,7 @@ from typing import List
 
 import requests
 
-PUBLISH_GAP_SECONDS = 600  # 10 minutes between articles
+PUBLISH_GAP_SECONDS = 10  # bulk run: was 600 (10min), reduced for one-time backfill
 MAMAEARTH_NOT_ON_SHOPIFY = {"Mamaearth"}
 
 # Brands whose catalogs may cross-recommend into each other's articles.
@@ -285,6 +285,30 @@ def markdown_to_html(markdown_text: str) -> str:
     return "\n".join(f"<p>{p.replace(chr(10), '<br>')}</p>" for p in paragraphs)
 
 
+# Map Shopify dev/admin hostnames to the public custom-domain hostname.
+# Shopify's REST `onlineStoreUrl` returns the admin/dev hostname (e.g.
+# `thedermaco.myshopify.com`), which is what we store in `published_url`.
+# When that URL appears in cross-language links inside an article body
+# OR is shared anywhere user-facing, browsers resolve it to the dev
+# storefront — bad UX (sometimes redirects, sometimes 404), bad SEO
+# (juice flows to the dev domain). Rewrite to the custom domain here.
+SHOPIFY_DEV_TO_PROD_DOMAIN: dict = {
+    "aqualogicaprod.myshopify.com": "aqualogica.in",
+    "dr-sheths.myshopify.com": "drsheths.com",
+    "thedermaco.myshopify.com": "thedermaco.com",
+    "bblunt.myshopify.com": "bblunt.com",
+}
+
+
+def _to_public_url(url: str) -> str:
+    if not url:
+        return url
+    for dev, prod in SHOPIFY_DEV_TO_PROD_DOMAIN.items():
+        if f"//{dev}/" in url or url.startswith(f"https://{dev}/") or url.startswith(f"http://{dev}/"):
+            return url.replace(dev, prod)
+    return url
+
+
 def maybe_append_alternate_link(conn: sqlite3.Connection, answer: sqlite3.Row, body_html: str) -> str:
     conn.row_factory = sqlite3.Row
     alternate = None
@@ -306,7 +330,8 @@ def maybe_append_alternate_link(conn: sqlite3.Connection, answer: sqlite3.Row, b
 
     if alternate and alternate["published_url"]:
         label = "English version" if alternate["language"] == "en" else "Hinglish version"
-        body_html += f'\n<p><strong>{label}:</strong> <a href="{alternate["published_url"]}">{alternate["published_url"]}</a></p>'
+        public = _to_public_url(alternate["published_url"])
+        body_html += f'\n<p><strong>{label}:</strong> <a href="{public}">{public}</a></p>'
     return body_html
 
 

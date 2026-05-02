@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
-from pipeline.publish.shopify import (
+from pipeline.step7_publish.publish_to_shopify import (
     BRAND_SHOPIFY_CONFIG, get_brand_config, publish_article,
     FAQ_BLOG_HANDLE,
 )

@@ -5,8 +5,11 @@
   "description": "Contentus WebOps — Shopify catalog/SEO operations dashboard.",
   "type": "module",
   "scripts": {
-    "start": "node src/server.ts",
+    "start": "node --env-file=.env src/server.ts",
     "lint": "echo \"Linting not configured yet\"",
     "test": "echo \"Tests not configured yet\""
+  },
+  "dependencies": {
+    "google-auth-library": "^10.6.2"
   }
 }

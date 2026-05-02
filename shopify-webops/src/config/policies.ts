@@ -10,14 +10,14 @@ export const sourcePriority: Record<SourceType, number> = {
 };
 
 export function classifyReviewRequirement(
-  riskClass: RiskClass,
-  confidence: number
+  _riskClass: RiskClass,
+  _confidence: number
 ): ReviewRequirement {
-  if (riskClass === "compliance") return "pre_apply_approval";
-  if (riskClass === "operational") return "pre_apply_approval";
-  if (riskClass === "business") return "pre_apply_approval";
-  if (confidence >= 92) return "auto_apply";
-  if (confidence >= 85) return "post_apply_review";
+  // Initial safety posture: every suggestion across every brand goes through
+  // human pre-apply approval. Auto-apply (>=92 confidence) and post-apply-review
+  // paths are DISABLED while we validate the system end-to-end. Revisit after
+  // the first prod cycle — once failure modes are understood, re-enable
+  // auto-apply for low-risk classes with high confidence.
   return "pre_apply_approval";
 }
 

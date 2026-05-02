@@ -46,10 +46,10 @@ from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
 from pipeline.slot_sheet import configure_genai
-from pipeline.research.sources import research_row_sources
-from pipeline.generate.answers import generate_answer, post_process_answer
-from pipeline.generate.schema import generate_schema
-from pipeline.eval import eval_one_answer
+from pipeline.step4_research_sources.research_sources import research_row_sources
+from pipeline.step5_generate_answer.generate_english_answer import generate_answer, post_process_answer
+from pipeline.step5_generate_answer.generate_faq_schema import generate_schema
+from pipeline.step6_evaluate_quality.evaluate_answer import eval_one_answer
 from pipeline.cron import _generate_missing_translations, MODEL
 
 DB_PATH = ROOT / "data" / "bpc_pipeline.db"

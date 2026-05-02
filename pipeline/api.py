@@ -19,6 +19,11 @@ import sqlite3
 from pathlib import Path
 from typing import List, Optional
 
+# Must load .env BEFORE importing publish_shopify, which builds
+# BRAND_SHOPIFY_CONFIG from os.environ at module-load time.
+from dotenv import load_dotenv as _load_dotenv
+_load_dotenv(Path(__file__).resolve().parent / ".env")
+
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -42,6 +47,37 @@ def get_db() -> sqlite3.Connection:
     return conn
 
 
+@app.get("/api/health")
+def health():
+    """Liveness + readiness in one. Returns 200 only when every critical
+    precondition holds. Mirror of WebOps /api/health — same hygiene contract.
+    """
+    issues = []
+    # 1. DB file exists and is queryable
+    try:
+        conn = get_db()
+        conn.execute("SELECT count(*) FROM answers LIMIT 1").fetchone()
+        conn.close()
+    except Exception as e:
+        issues.append(f"db_unreachable: {str(e)[:120]}")
+    # 2. Required env vars for publishing
+    required_envs = []
+    for brand in ["AQUALOGICA", "DRSHETHS", "THEDERMACO", "MAMAEARTH"]:
+        for key in ["DOMAIN"]:  # token/client are optional in pipeline.api
+            name = f"SHOPIFY_{brand}_{key}" if brand != "MAMAEARTH" else "WP_MAMAEARTH_URL"
+            if brand == "MAMAEARTH" and key != "DOMAIN":
+                continue
+            if not os.environ.get(name):
+                required_envs.append(name)
+    if required_envs:
+        issues.append(f"missing_env: {required_envs}")
+    return {
+        "status": "ok" if not issues else "degraded",
+        "issues": issues,
+        "db": str(DB_PATH),
+    }
+
+
 def row_to_dict(row: sqlite3.Row) -> dict:
     d = dict(row)
     for key in ["modifiers_json", "query_json", "verification_json",
@@ -51,6 +87,13 @@ def row_to_dict(row: sqlite3.Row) -> dict:
                 d[key] = json.loads(d[key])
             except (json.JSONDecodeError, TypeError):
                 pass
+    # Strip any bytes values — fastapi's default encoder chokes on raw
+    # bytes ('utf-8 codec can't decode byte 0xb5'). Affects answers.image_base64
+    # (image data) and research.embedding_blob (numpy embeddings). The UI
+    # doesn't need either of these payloads.
+    for k, v in list(d.items()):
+        if isinstance(v, (bytes, bytearray, memoryview)):
+            d.pop(k, None)
     return d
 
 
@@ -284,16 +327,43 @@ def update_query(query_id: int, body: QueryUpdate):
 @app.post("/api/queries/{query_id}/approve")
 def approve_query(query_id: int, background_tasks: BackgroundTasks = None):
     conn = get_db()
-    conn.execute("UPDATE queries SET status = 'approved' WHERE id = ?", (query_id,))
+    existing = conn.execute(
+        "SELECT status, approval_source FROM queries WHERE id = ?", (query_id,)
+    ).fetchone()
+    if not existing:
+        conn.close(); raise HTTPException(404, "Query not found")
+
+    already_approved = existing["status"] == "approved" and existing["approval_source"]
+    if already_approved:
+        conn.close()
+        return {
+            "status": "approved", "id": query_id,
+            "already_approved": True,
+            "approval_source": existing["approval_source"],
+            "answer_triggered": False,
+        }
+
+    conn.execute(
+        "UPDATE queries SET status='approved', approval_source='manual', "
+        "approved_at=CURRENT_TIMESTAMP WHERE id = ?",
+        (query_id,),
+    )
     conn.commit()
 
-    # Check if this query already has an answer
+    # Check if this query already has an answer for the same brand. The
+    # query-only check used to allow dupes when a query was reused across
+    # brands; the (query_id, brand) check matches the cron guard.
+    query_row_for_brand = conn.execute(
+        "SELECT brand FROM queries WHERE id = ?", (query_id,)
+    ).fetchone()
+    brand_for_check = (query_row_for_brand["brand"] if query_row_for_brand else "") or ""
     has_answer = conn.execute(
-        "SELECT 1 FROM answers WHERE query_id = ?", (query_id,)
+        "SELECT 1 FROM answers WHERE query_id=? AND brand=? AND language='en' "
+        "AND review_status != 'eval_failed'",
+        (query_id, brand_for_check),
     ).fetchone()
 
     if not has_answer:
-        # Get query + research data for answer generation
         query_row = conn.execute("SELECT * FROM queries WHERE id = ?", (query_id,)).fetchone()
         if query_row:
             research_row = conn.execute(
@@ -301,12 +371,21 @@ def approve_query(query_id: int, background_tasks: BackgroundTasks = None):
             ).fetchone()
             if research_row:
                 conn.close()
-                # Trigger answer generation in background
                 _trigger_answer_generation(dict(query_row), dict(research_row))
-                return {"status": "approved", "id": query_id, "answer_triggered": True}
+                return {
+                    "status": "approved", "id": query_id,
+                    "already_approved": False,
+                    "approval_source": "manual",
+                    "answer_triggered": True,
+                }
 
     conn.close()
-    return {"status": "approved", "id": query_id, "answer_triggered": False}
+    return {
+        "status": "approved", "id": query_id,
+        "already_approved": False,
+        "approval_source": "manual",
+        "answer_triggered": False,
+    }
 
 
 def _trigger_answer_generation(query_row: dict, research_row: dict):
@@ -501,16 +580,65 @@ def update_answer(answer_id: int, body: AnswerUpdate):
     return row_to_dict(row)
 
 
+def _trigger_answer_publish(answer_id: int):
+    """Autopublish fires the whole language cluster (EN + translations) so
+    cross-language alternate links are correct from minute 1. Skips siblings
+    that aren't yet approved — they'll be picked up on their own approve."""
+    import threading
+    def _run():
+        import sqlite3 as _sq
+        from pipeline.step7_publish.publish_to_shopify import publish_answer_cluster
+        c = _sq.connect(DB_PATH)
+        c.row_factory = _sq.Row
+        try:
+            publish_answer_cluster(c, answer_id)
+        except Exception as e:
+            print(f"[autopublish answer {answer_id}] failed: {e}", flush=True)
+        finally:
+            c.close()
+    threading.Thread(target=_run, daemon=True).start()
+
+
 @app.post("/api/answers/{answer_id}/approve")
 def approve_answer(answer_id: int):
     conn = get_db()
+    row = conn.execute(
+        "SELECT review_status, approval_source, published_url FROM answers WHERE id = ?",
+        (answer_id,),
+    ).fetchone()
+    if not row:
+        conn.close(); raise HTTPException(404, "Answer not found")
+
+    already_approved = row["review_status"] in ("approved", "published") and row["approval_source"]
+    already_published = bool((row["published_url"] or "").strip())
+
+    if already_approved:
+        conn.close()
+        return {
+            "status": row["review_status"], "id": answer_id,
+            "already_approved": True,
+            "approval_source": row["approval_source"],
+            "already_published": already_published,
+            "publish_triggered": False,
+        }
+
     conn.execute(
-        "UPDATE answers SET review_status = 'approved', updated_at = datetime('now') WHERE id = ?",
+        "UPDATE answers SET review_status='approved', approval_source='manual', "
+        "approved_at=datetime('now'), updated_at=datetime('now') WHERE id = ?",
         (answer_id,),
     )
-    conn.commit()
-    conn.close()
-    return {"status": "approved", "id": answer_id}
+    conn.commit(); conn.close()
+    publish_triggered = False
+    if not already_published and _config_flag("answer_autopublish_on_approve", default=True):
+        _trigger_answer_publish(answer_id)
+        publish_triggered = True
+    return {
+        "status": "approved", "id": answer_id,
+        "already_approved": False,
+        "approval_source": "manual",
+        "already_published": already_published,
+        "publish_triggered": publish_triggered,
+    }
 
 
 @app.post("/api/answers/{answer_id}/reject")
@@ -541,6 +669,7 @@ def list_all_sources(limit: int = 100, offset: int = 0):
         (limit, offset),
     ).fetchall()
     conn.close()
+    from pipeline.step4_research_sources.filter_sources import should_link as _should_link
     results = []
     for r in rows:
         d = dict(r)
@@ -549,6 +678,7 @@ def list_all_sources(limit: int = 100, offset: int = 0):
                 d["notes"] = json.loads(d["notes"])
             except (json.JSONDecodeError, TypeError):
                 pass
+        d["display_as_link"] = _should_link(d.get("url", "") or "", d.get("source_type", "") or "")
         results.append(d)
     return {"total": total, "rows": results}
 
@@ -560,6 +690,7 @@ def list_sources(research_id: int):
         "SELECT * FROM sources WHERE research_id = ? ORDER BY id", (research_id,)
     ).fetchall()
     conn.close()
+    from pipeline.step4_research_sources.filter_sources import should_link as _should_link
     results = []
     for r in rows:
         d = dict(r)
@@ -568,6 +699,7 @@ def list_sources(research_id: int):
                 d["notes"] = json.loads(d["notes"])
             except (json.JSONDecodeError, TypeError):
                 pass
+        d["display_as_link"] = _should_link(d.get("url", "") or "", d.get("source_type", "") or "")
         results.append(d)
     return results
 
@@ -620,6 +752,103 @@ def update_schema(schema_id: int, body: SchemaUpdate):
         except (json.JSONDecodeError, TypeError):
             pass
     return d
+
+
+# ── Languages ──────────────────────────────────────────────────────────────
+# Per-surface enable flags drive which translations the cron generates.
+# Seeded with 22 languages; user can add more via POST or edit existing
+# rows via PATCH. Seed rows can be toggled but not deleted.
+
+import pipeline.shared.languages_db as _languages_db
+
+
+class LanguageUpsertBody(BaseModel):
+    code: str
+    name: str
+    locale_hint: str
+    enabled_faq: bool = False
+    enabled_blog: bool = False
+
+
+class LanguageToggleBody(BaseModel):
+    enabled_faq: Optional[bool] = None
+    enabled_blog: Optional[bool] = None
+    name: Optional[str] = None
+    locale_hint: Optional[str] = None
+
+
+@app.get("/api/languages")
+def list_languages():
+    conn = get_db()
+    try:
+        return _languages_db.list_all(conn)
+    finally:
+        conn.close()
+
+
+@app.get("/api/languages/{code}")
+def get_language(code: str):
+    conn = get_db()
+    try:
+        row = _languages_db.get(conn, code)
+        if not row:
+            raise HTTPException(status_code=404, detail="Language not found")
+        return row
+    finally:
+        conn.close()
+
+
+@app.post("/api/languages")
+def create_language(body: LanguageUpsertBody):
+    conn = get_db()
+    try:
+        return _languages_db.upsert(
+            conn,
+            code=body.code,
+            name=body.name,
+            locale_hint=body.locale_hint,
+            enabled_faq=body.enabled_faq,
+            enabled_blog=body.enabled_blog,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        conn.close()
+
+
+@app.patch("/api/languages/{code}")
+def update_language(code: str, body: LanguageToggleBody):
+    conn = get_db()
+    try:
+        existing = _languages_db.get(conn, code)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Language not found")
+        return _languages_db.upsert(
+            conn,
+            code=code,
+            name=body.name if body.name is not None else existing["name"],
+            locale_hint=body.locale_hint if body.locale_hint is not None else existing["locale_hint"],
+            enabled_faq=body.enabled_faq if body.enabled_faq is not None else bool(existing["enabled_faq"]),
+            enabled_blog=body.enabled_blog if body.enabled_blog is not None else bool(existing["enabled_blog"]),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        conn.close()
+
+
+@app.delete("/api/languages/{code}")
+def delete_language(code: str):
+    conn = get_db()
+    try:
+        ok = _languages_db.delete(conn, code)
+        if not ok:
+            raise HTTPException(status_code=404, detail="Language not found")
+        return {"ok": True, "code": code}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        conn.close()
 
 
 # ── Products ───────────────────────────────────────────────────────────────
@@ -801,13 +1030,90 @@ def sync_blog_translations(blog_id: int):
     return {"status": "syncing", "id": blog_id}
 
 
+def _config_flag(key: str, default: bool = True) -> bool:
+    conn = get_db()
+    row = conn.execute("SELECT value FROM pipeline_config WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    if row is None:
+        return default
+    return str(row["value"]).strip().lower() in ("true", "1", "yes", "on")
+
+
+def _config_int(key: str, default: int) -> int:
+    conn = get_db()
+    row = conn.execute("SELECT value FROM pipeline_config WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    if row is None:
+        return default
+    try:
+        return int(str(row["value"]).strip())
+    except ValueError:
+        return default
+
+
+def _config_str(key: str, default: str) -> str:
+    conn = get_db()
+    row = conn.execute("SELECT value FROM pipeline_config WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    return str(row["value"]).strip() if row else default
+
+
+def _trigger_blog_publish(blog_id: int):
+    import threading
+    def _run():
+        import sqlite3 as _sq
+        from blog.step3_publish.publish_to_shopify import publish_one_blog
+        c = _sq.connect(DB_PATH)
+        c.row_factory = _sq.Row
+        try:
+            publish_one_blog(c, blog_id)
+        except Exception as e:
+            print(f"[autopublish blog {blog_id}] failed: {e}", flush=True)
+        finally:
+            c.close()
+    threading.Thread(target=_run, daemon=True).start()
+
+
 @app.post("/api/blog-posts/{blog_id}/approve")
 def approve_blog_post(blog_id: int):
     conn = get_db()
-    conn.execute("UPDATE blog_posts SET status = 'approved', updated_at = CURRENT_TIMESTAMP WHERE id = ?", (blog_id,))
-    conn.commit()
-    conn.close()
-    return {"status": "approved", "id": blog_id}
+    row = conn.execute(
+        "SELECT status, approval_source, published_url FROM blog_posts WHERE id = ?",
+        (blog_id,),
+    ).fetchone()
+    if not row:
+        conn.close(); raise HTTPException(404, "Blog post not found")
+
+    already_approved = row["status"] in ("approved", "published") and row["approval_source"]
+    already_published = bool((row["published_url"] or "").strip())
+
+    if already_approved:
+        conn.close()
+        return {
+            "status": row["status"], "id": blog_id,
+            "already_approved": True,
+            "approval_source": row["approval_source"],
+            "already_published": already_published,
+            "publish_triggered": False,
+        }
+
+    conn.execute(
+        "UPDATE blog_posts SET status='approved', approval_source='manual', "
+        "approved_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id = ?",
+        (blog_id,),
+    )
+    conn.commit(); conn.close()
+    publish_triggered = False
+    if not already_published and _config_flag("blog_autopublish_on_approve", default=True):
+        _trigger_blog_publish(blog_id)
+        publish_triggered = True
+    return {
+        "status": "approved", "id": blog_id,
+        "already_approved": False,
+        "approval_source": "manual",
+        "already_published": already_published,
+        "publish_triggered": publish_triggered,
+    }
 
 
 @app.post("/api/blog-posts/{blog_id}/reject")
@@ -1320,6 +1626,74 @@ def publish_blogs_bulk(body: BulkPublishRequest):
             results.append({"ok": False, "id": bid, "error": str(e)})
     conn.close()
     return {"count": len(results), "succeeded": sum(1 for r in results if r["ok"]), "results": results}
+
+
+# ── Daily approval status (UI header bar) ─────────────────────────────────
+
+@app.get("/api/approval-status")
+def approval_status():
+    """Per-content-type daily quota snapshot. Drives the UI progress bar
+    and disables the Approve button for already-approved items.
+
+    Counts today by approved_at (local date). Remaining = max(cap - approved_today, 0).
+    """
+    conn = get_db()
+    today = conn.execute("SELECT date('now','localtime') AS d").fetchone()["d"]
+
+    def _bucket(table: str, status_col: str) -> dict:
+        rows = conn.execute(
+            f"SELECT approval_source, COUNT(*) AS c FROM {table} "
+            f"WHERE {status_col} IN ('approved','published') "
+            f"AND date(approved_at) = ? GROUP BY approval_source",
+            (today,),
+        ).fetchall()
+        counts = {r["approval_source"] or "unknown": r["c"] for r in rows}
+        return {
+            "manual": counts.get("manual", 0),
+            "auto": counts.get("auto", 0),
+            "total": sum(counts.values()),
+        }
+
+    blog_cap = _config_int("blog_daily_publish_cap", 3)
+    answer_cap = _config_int("answer_daily_publish_cap", 20)
+    query_cap = _config_int("query_daily_approval_cap", 200)
+    cutoff = _config_str("daily_approval_cutoff_hhmm", "16:00")
+
+    blog_today = _bucket("blog_posts", "status")
+    ans_today = _bucket("answers", "review_status")
+    # Queries use status='approved' directly (no 'published' layer).
+    q_rows = conn.execute(
+        "SELECT approval_source, COUNT(*) AS c FROM queries "
+        "WHERE status = 'approved' AND date(approved_at) = ? GROUP BY approval_source",
+        (today,),
+    ).fetchall()
+    q_counts = {r["approval_source"] or "unknown": r["c"] for r in q_rows}
+    q_today = {
+        "manual": q_counts.get("manual", 0),
+        "auto": q_counts.get("auto", 0),
+        "total": sum(q_counts.values()),
+    }
+    conn.close()
+
+    return {
+        "date": today,
+        "cutoff_hhmm": cutoff,
+        "query": {
+            "cap": query_cap,
+            **q_today,
+            "remaining": max(query_cap - q_today["total"], 0),
+        },
+        "blog": {
+            "cap": blog_cap,
+            **blog_today,
+            "remaining": max(blog_cap - blog_today["total"], 0),
+        },
+        "answer": {
+            "cap": answer_cap,
+            **ans_today,
+            "remaining": max(answer_cap - ans_today["total"], 0),
+        },
+    }
 
 
 # ── Blog Topics (Blog.csv) ─────────────────────────────────────────────────

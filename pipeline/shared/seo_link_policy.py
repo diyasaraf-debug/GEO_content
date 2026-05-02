@@ -201,3 +201,64 @@ def enforce_referral_policy(
         last_end = m.end()
     out_parts.append(html[last_end:])
     return "".join(out_parts), stats
+
+
+# ── Modern UV-filter auto-link policy ──────────────────────────────────
+# When an answer mentions a new-gen UV filter (Tinosorb S/M, Mexoryl SX/XL,
+# Uvinul A Plus, Uvinul T 150, Iscotrizinol), wrap the first occurrence
+# with an anchor to the brand's flagship sunscreen. Idempotent.
+#
+# Picked one canonical sunscreen per brand — the highest-SEO sunscreen
+# whose URL is stable. Add brands here as new sunscreen lines launch.
+BRAND_FLAGSHIP_SUNSCREEN: Dict[str, str] = {
+    "Aqualogica": "https://aqualogica.in/products/detan-dewy-sunscreen-with-spf-50-pa-for-uvab-and-blue-light-protection-for-glowing-and-well-protected-skin-50-gm",
+    "Dr. Sheth's": "https://www.drsheths.com/products/centella-niacinamide-oil-acne-control-sunscreen-spf-50-pa",
+    "The Derma Co": "https://thedermaco.com/products/1-hyaluronic-sunscreen-aqua-gel-with-spf-50-pa-80g",
+    "Mamaearth": "https://mamaearth.in/product/hydragel-indian-sunscreen-with-aloe-vera-raspberry-for-sun-protection-50-g",
+}
+
+MODERN_UV_FILTERS = [
+    "Tinosorb S", "Tinosorb M",
+    "Mexoryl SX", "Mexoryl XL",
+    "Uvinul A Plus", "Uvinul T 150",
+    "Iscotrizinol",
+]
+
+
+def _is_inside_anchor(html: str, idx: int) -> bool:
+    """Check if position `idx` falls inside an existing <a>...</a>."""
+    open_tag = html.rfind("<a ", 0, idx)
+    if open_tag == -1:
+        open_tag = html.rfind("<a>", 0, idx)
+    close_tag = html.rfind("</a>", 0, idx)
+    return open_tag > close_tag
+
+
+def apply_modern_filter_links(html: str, brand: str) -> Tuple[str, Dict[str, int]]:
+    """Wrap first mention of each modern UV filter with a hyperlink to the
+    brand's flagship sunscreen. Idempotent — skips mentions already inside
+    an <a>. No-op if brand has no flagship URL configured."""
+    stats = {"wrapped": 0, "skipped_inside_anchor": 0}
+    flagship = BRAND_FLAGSHIP_SUNSCREEN.get(brand)
+    if not html or not flagship:
+        return html, stats
+
+    out = html
+    for filter_name in MODERN_UV_FILTERS:
+        # Word-boundary match, allow optional `-` between word and S/M/SX/XL
+        # so "Tinosorb-S" / "Mexoryl-SX" also catch.
+        token = re.escape(filter_name).replace(r"\ ", r"\s*-?\s*")
+        pat = re.compile(rf"\b{token}\b", re.I)
+        m = pat.search(out)
+        if not m:
+            continue
+        if _is_inside_anchor(out, m.start()):
+            stats["skipped_inside_anchor"] += 1
+            continue
+        anchor = (
+            f'<a href="{flagship}" rel="noopener">'
+            f'{out[m.start():m.end()]}</a>'
+        )
+        out = out[: m.start()] + anchor + out[m.end():]
+        stats["wrapped"] += 1
+    return out, stats

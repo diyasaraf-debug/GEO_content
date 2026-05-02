@@ -16,7 +16,8 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: true,
       agenticCatalogEligible: true
     },
-    lockState: "auto_managed"
+    lockState: "auto_managed",
+    fillMethod: "ai"
   },
   {
     namespace: "custom",
@@ -33,7 +34,8 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: true,
       agenticCatalogEligible: true
     },
-    lockState: "auto_managed"
+    lockState: "auto_managed",
+    fillMethod: "ai"
   },
   {
     namespace: "custom",
@@ -51,7 +53,8 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: true,
       agenticCatalogEligible: true
     },
-    lockState: "auto_managed"
+    lockState: "auto_managed",
+    fillMethod: "ai"
   },
   {
     namespace: "custom",
@@ -78,7 +81,8 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: true,
       agenticCatalogEligible: true
     },
-    lockState: "manual_lock"
+    lockState: "manual_lock",
+    fillMethod: "manual"
   },
   {
     namespace: "custom",
@@ -95,7 +99,8 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: true,
       agenticCatalogEligible: true
     },
-    lockState: "compliance_lock"
+    lockState: "compliance_lock",
+    fillMethod: "manual"
   },
   {
     namespace: "custom",
@@ -112,7 +117,8 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: true,
       agenticCatalogEligible: true
     },
-    lockState: "compliance_lock"
+    lockState: "compliance_lock",
+    fillMethod: "manual"
   },
   {
     namespace: "custom",
@@ -129,7 +135,8 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: false,
       agenticCatalogEligible: true
     },
-    lockState: "compliance_lock"
+    lockState: "compliance_lock",
+    fillMethod: "ocr"
   },
   {
     namespace: "shopify",
@@ -146,7 +153,8 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: true,
       agenticCatalogEligible: true
     },
-    lockState: "auto_managed"
+    lockState: "auto_managed",
+    fillMethod: "ai"
   },
   {
     namespace: "custom",
@@ -163,23 +171,7 @@ export const metafieldRegistry: MetafieldDefinition[] = [
       kbEligible: false,
       agenticCatalogEligible: true
     },
-    lockState: "auto_managed"
-  },
-  {
-    namespace: "internal",
-    key: "image_description",
-    owner: "image",
-    type: "multi_line_text_field",
-    label: "Image Description",
-    description: "Operational image description used by alt generation and QA.",
-    overwritePolicy: "allow_if_empty",
-    visibility: {
-      visibleOnStorefront: false,
-      visibleInInternalUi: true,
-      schemaEligible: false,
-      kbEligible: false,
-      agenticCatalogEligible: false
-    },
-    lockState: "auto_managed"
+    lockState: "auto_managed",
+    fillMethod: "manual"
   }
 ];

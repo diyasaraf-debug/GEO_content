@@ -8,6 +8,7 @@ import PipelineTab from './components/pipeline/PipelineTab';
 import BlogTab from './components/blog/BlogTab';
 import BlogRefreshTab from './components/blog-refresh/BlogRefreshTab';
 import WebopsTab from './components/webops/WebopsTab';
+import LanguagesTab from './components/languages/LanguagesTab';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('reddit');
@@ -23,6 +24,7 @@ export default function App() {
         {activeTab === 'blog' && <BlogTab />}
         <div style={{ display: activeTab === 'blog-refresh' ? 'block' : 'none' }}><BlogRefreshTab /></div>
         {activeTab === 'webops' && <WebopsTab />}
+        {activeTab === 'languages' && <LanguagesTab />}
       </main>
     </div>
   );

@@ -40,20 +40,44 @@ function triggersForCategories(categories: RunCategory[]): WorkflowTrigger[] {
 }
 
 function selectProducts(state: ReturnType<typeof loadState>, scope: RunScope): Product[] {
-  if (scope.type === "all") return state.products;
-  if (scope.type === "byType") {
+  const brandScoped = scope.brand
+    ? state.products.filter((p) => p.brand === scope.brand)
+    : state.products;
+
+  let selected: Product[];
+
+  if (scope.type === "all") {
+    selected = brandScoped;
+  } else if (scope.type === "byType") {
     const target = scope.productType.toLowerCase();
-    return state.products.filter(
+    selected = brandScoped.filter(
       (p) => (p.productType?.value ?? "").toLowerCase() === target
     );
+  } else {
+    const ids = new Set(scope.productIds);
+    selected = brandScoped.filter((p) => ids.has(p.id));
   }
-  const ids = new Set(scope.productIds);
-  return state.products.filter((p) => ids.has(p.id));
+
+  const maxProducts = typeof scope.maxProducts === "number"
+    ? Math.max(1, Math.floor(scope.maxProducts))
+    : undefined;
+
+  return maxProducts ? selected.slice(0, maxProducts) : selected;
 }
 
 function randomId(prefix: string) {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 }
+
+export type ExecuteRunProgress = {
+  totalProducts: number;
+  completedProducts: number;
+  currentProductId?: string;
+  changesGenerated: number;
+  autoApplied: number;
+  queued: number;
+  errors: number;
+};
 
 function isSafeToAutoApply(_change: SuggestedChange, _minConfidence: number): boolean {
   // Risk gate removed (2026-04-30 per user request — "remove risk completely
@@ -71,6 +95,7 @@ export async function executeRun(options: {
   dryRun: boolean;
   minConfidenceForAutoApply?: number;
   actor?: string;
+  onProgress?: (progress: ExecuteRunProgress) => void;
 }): Promise<RunSession> {
   const minConfidence = options.minConfidenceForAutoApply ?? 85;
   const triggers = triggersForCategories(options.categories);
@@ -83,6 +108,7 @@ export async function executeRun(options: {
   const errors: Array<{ productId: string; error: string }> = [];
   let totalChanges = 0;
   let ocrBlocked = 0;
+  let completedProducts = 0;
 
   for (const product of products) {
     // Collect all changes for this product across relevant triggers
@@ -186,9 +212,8 @@ export async function executeRun(options: {
     totalChanges += changes.length;
     ocrBlocked += changes.filter((c) => c.reviewRequirement === "manual_only").length;
 
-    if (options.dryRun) continue;
-
-    // Split into auto-apply vs queue
+    // Split into auto-apply vs queue for both preview and apply runs so the
+    // dry-run summary can report what would happen if the operator confirms.
     const safe: SuggestedChange[] = [];
     const needsReview: SuggestedChange[] = [];
 
@@ -198,6 +223,23 @@ export async function executeRun(options: {
       } else {
         needsReview.push(change);
       }
+    }
+
+    if (options.dryRun) {
+      autoApplied.push(...safe);
+      toQueue.push(...needsReview);
+      completedProducts += 1;
+      options.onProgress?.({
+        totalProducts: products.length,
+        completedProducts,
+        currentProductId: product.id,
+        changesGenerated: totalChanges,
+        autoApplied: autoApplied.length,
+        queued: toQueue.length,
+        errors: errors.length
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      continue;
     }
 
     // Apply safe changes to the product. We delegate to
@@ -237,6 +279,18 @@ export async function executeRun(options: {
       });
       toQueue.push(...needsReview);
     }
+
+    completedProducts += 1;
+    options.onProgress?.({
+      totalProducts: products.length,
+      completedProducts,
+      currentProductId: product.id,
+      changesGenerated: totalChanges,
+      autoApplied: autoApplied.length,
+      queued: toQueue.length,
+      errors: errors.length
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
   }
 
   const session: RunSession = {

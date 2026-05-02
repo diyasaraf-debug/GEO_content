@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Tag, FileText, Sliders, Workflow, Plug,
   Plus, Pencil, RefreshCw, Lock,
+  ChevronRight, ChevronDown,
   Key,
   Clock, Webhook, CheckCircle2, AlertCircle,
   Trash2, Loader2, Cpu, ShoppingBag, X,
@@ -25,6 +26,7 @@ const TABS: { id: ConfigTab; label: string; icon: React.ElementType; hint: strin
   { id: 'automation',     label: 'Automation',     icon: Workflow,   hint: 'Which workflows run automatically vs. require human approval — drift checks, fill jobs, retry-on-failure.' },
   { id: 'integrations',   label: 'Integrations',   icon: Plug,       hint: 'External system credentials — Shopify store tokens, AI provider key, webhook secret. Configured per-brand.' },
   { id: 'breadcrumbs',    label: 'Breadcrumbs',    icon: GitBranch,  hint: 'Category-path settings used to build the SPT > Subcategory > Product breadcrumbs that show on the PDP.' },
+  { id: 'tag-mappings',   label: 'Tag Mappings',   icon: Map,        hint: 'Rules that translate raw Shopify tags into structured fields so product information gets normalized into the catalog schema.' },
 ];
 
 // Attributes tab now reads live registry from /api/metafields/registry —
@@ -1284,8 +1286,12 @@ function IntegrationsTab() {
   async function pushFAQs() {
     setKbPushing(true); setKbPushMsg(null);
     try {
-      const res = await wapi<{ pushed: number }>('/api/kb/push', { method: 'POST', body: JSON.stringify({ scope: { type: 'all' }, actor: 'ui' }) });
-      setKbPushMsg(`Pushed ${res.pushed ?? '?'} FAQs to Shopify Metaobjects`);
+      const res = await wapi<{ pushed?: number; skipped?: number; blocked?: boolean; reason?: string }>('/api/kb/push', { method: 'POST', body: JSON.stringify({ scope: { type: 'all' }, actor: 'ui' }) });
+      if (res.blocked) {
+        setKbPushMsg(res.reason || 'KB push is blocked until Shopify metaobjects are configured.');
+      } else {
+        setKbPushMsg(`Pushed ${res.pushed ?? 0} FAQs to Shopify Metaobjects`);
+      }
     } catch (e) {
       setKbPushMsg(e instanceof Error ? e.message : 'Push failed');
     } finally { setKbPushing(false); }
@@ -1354,9 +1360,6 @@ function IntegrationsTab() {
         testState={kbTest} testMs={kbMs} testMsg={kbMsg} onTest={testKb}
         extraActions={
           <div className="flex items-center gap-2">
-            <span className="text-2xs text-editorial-muted/70">
-              <span className="font-semibold text-emerald-700">89</span> FAQs synced
-            </span>
             <button
               onClick={pushFAQs}
               disabled={kbPushing}
@@ -1852,6 +1855,7 @@ export default function ConfigScreen({ brand }: { brand: string }) {
       {tab === 'automation'      && <AutomationTab />}
       {tab === 'integrations'    && <IntegrationsTab />}
       {tab === 'breadcrumbs'     && <BreadcrumbsTab brand={brand} />}
+      {tab === 'tag-mappings'    && <TagMappingsTab />}
     </div>
   );
 }

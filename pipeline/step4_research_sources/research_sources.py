@@ -33,6 +33,8 @@ from urllib.parse import quote_plus
 
 import requests
 import google.generativeai as genai
+
+from pipeline.step4_research_sources.filter_sources import is_denied, is_authoritative, is_own_brand
 from google.oauth2 import service_account as sa
 
 
@@ -193,31 +195,43 @@ def build_search_queries(research_row: dict) -> List[str]:
 
     queries = []
 
-    # 1. Core query + Indian dermatologist
+    # Queries are NATURAL — what an Indian user would actually search.
+    # We do not bias toward "peer reviewed" or "site:pubmed" etc. — that's
+    # just hardcoding in disguise. Source quality is enforced downstream by
+    # two classifier-driven ingestion gates (drop competitor brand_page,
+    # drop tier3) plus a wider Serper width (num=10) so the gates have
+    # enough candidates to keep tier1 from.
+
+    # 1. The user's actual question with an Indian dermatologist anchor
     queries.append(f"{question} dermatologist India")
 
-    # 2. Clinical study / journal evidence
-    queries.append(f"{sub_entity} {entity} clinical study pubmed IJDVL")
+    # 2. Topic + condition / cause / treatment angle — picks up Cleveland
+    #    Clinic, Mayo, Healthline, news + journal results naturally
+    queries.append(f"{sub_entity} {entity} causes treatment")
 
-    # 3. Indian context — key things mentioned
+    # 3. Mechanism / how it works — favours pharmacology/clinical content
+    queries.append(f"{sub_entity} how it works mechanism concentration")
+
+    # 4. Safety / contraindications
+    queries.append(f"{sub_entity} side effects safety pregnancy sensitive skin")
+
+    # 5. Indian context — key things mentioned, or climate fallback
     if key_things:
         keywords = [k.strip() for k in key_things.split(",")][:3]
         queries.append(f"{' '.join(keywords)} India skincare")
+    else:
+        queries.append(f"{sub_entity} Indian skin climate monsoon humidity")
 
-    # 4. Ingredient science / mechanism
-    queries.append(f"{sub_entity} how it works mechanism concentration percentage")
+    # 6. Routine / application
+    queries.append(f"{sub_entity} how to use routine application tips")
 
-    # 5. Indian climate / skin type angle
-    queries.append(f"{sub_entity} Indian skin monsoon humidity Fitzpatrick")
+    # 7. Comparative / alternatives — picks up review articles + news
+    queries.append(f"{sub_entity} alternatives comparison")
 
-    # 6. Safety / contraindications / side effects
-    queries.append(f"{sub_entity} side effects safety pregnancy sensitive skin")
-
-    # 7. Brand product pages
-    queries.append(f"Mamaearth Dr Sheth's Derma Co Aqualogica {sub_entity} product")
-
-    # 8. Routine / application / how to use
-    queries.append(f"{sub_entity} how to use routine order application tips India")
+    # 8. Real-user experience — picks up forums, dermatologist Q&As,
+    #    Instagram-quoted news pieces. Tier3 from this is dropped at the
+    #    gate, so this only contributes when the result has real authority.
+    queries.append(f"{sub_entity} {entity} experience review")
 
     return queries[:8]
 
@@ -251,14 +265,32 @@ def web_search(query: str, num_results: int = 5) -> List[Dict[str, str]]:
         print(f"    search failed: {exc}", file=sys.stderr)
         return []
 
-    results = []
+    # Apply canonical source filter (source_filters.DENY_HOSTS):
+    #   - drop competitor brand storefronts and marketplaces (no editorial value)
+    #   - boost authoritative sources (Cleveland Clinic, DermNet, NIH, etc.)
+    #     to the top so they have first crack at fitting in num_results.
+    raw = []
+    blocked_count = 0
     for item in data.get("organic", []):
-        results.append({
-            "url": item.get("link", ""),
+        url = item.get("link", "")
+        if not url:
+            continue
+        if is_denied(url):
+            blocked_count += 1
+            continue
+        raw.append({
+            "url": url,
             "title": item.get("title", ""),
             "snippet": item.get("snippet", ""),
+            "_authority": 1 if is_authoritative(url) else 0,
         })
 
+    if blocked_count:
+        print(f"    filtered {blocked_count} competitor/marketplace result(s)", file=sys.stderr)
+
+    # Stable sort: authoritative first, original Serper order otherwise.
+    raw.sort(key=lambda r: -r["_authority"])
+    results = [{k: v for k, v in r.items() if k != "_authority"} for r in raw]
     return results[:num_results]
 
 
@@ -485,7 +517,10 @@ def research_row_sources(
             break
 
         print(f"    searching: \"{query[:60]}...\"", file=sys.stderr)
-        results = web_search(query, num_results=4)
+        # num=10 gives the classifier a wider candidate pool to keep tier1
+        # from. Filtered down by ingestion gates (brand_page-non-own + tier3
+        # drop), so wider intake doesn't mean lower-quality output.
+        results = web_search(query, num_results=10)
         time.sleep(1.5)  # Rate limit
 
         for result in results:
@@ -519,6 +554,22 @@ def research_row_sources(
             relevance = extraction.get("relevance_score", 0.0)
             if relevance < 0.3:
                 print(f"      skipped (relevance={relevance:.1f})", file=sys.stderr)
+                continue
+
+            # ── Classifier-driven ingestion gates ──
+            # Two filters that ride on the Gemini classifier output, no
+            # hostname allowlist needed:
+            #   (a) brand_page from a non-own brand → competitor SEO content;
+            #       skip regardless of which brand it is.
+            #   (b) tier3 → low-authority forums/SEO listicles. We don't cite
+            #       these as evidence; let them go.
+            ext_type = (extraction.get("source_type") or "").strip()
+            ext_auth = (extraction.get("authority_level") or "").strip()
+            if ext_type == "brand_page" and not is_own_brand(url):
+                print(f"      skipped (competitor brand_page)", file=sys.stderr)
+                continue
+            if ext_auth == "tier3":
+                print(f"      skipped (tier3 — low authority)", file=sys.stderr)
                 continue
 
             # Build source record

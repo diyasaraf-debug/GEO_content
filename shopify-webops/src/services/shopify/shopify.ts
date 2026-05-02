@@ -365,6 +365,7 @@ export async function updateShopifyInventoryItem(
     countryCodeOfOrigin?: string;
     harmonizedSystemCode?: string;
     tracked?: boolean;
+    weightGrams?: number;
   }
 ) {
   return adminGraphqlFor(brand, INVENTORY_ITEM_UPDATE_MUTATION, {
@@ -372,7 +373,17 @@ export async function updateShopifyInventoryItem(
     input: {
       countryCodeOfOrigin: input.countryCodeOfOrigin,
       harmonizedSystemCode: input.harmonizedSystemCode,
-      tracked: input.tracked
+      tracked: input.tracked,
+      ...(typeof input.weightGrams === "number"
+        ? {
+            measurement: {
+              weight: {
+                unit: "GRAMS",
+                value: input.weightGrams
+              }
+            }
+          }
+        : {})
     }
   });
 }

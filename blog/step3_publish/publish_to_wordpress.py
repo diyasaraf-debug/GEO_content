@@ -347,7 +347,10 @@ def _lookup_recommended_products(conn: sqlite3.Connection, brand: str, product_n
         return []
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
-        "SELECT brand, name, display_name, url FROM products WHERE brand=?",
+        # products_linkable = curated subset (no promo banners, freebies,
+        # orphan-handle drafts). Falls back to products if the view is
+        # absent (fresh DB / pre-curation). See scripts/ops/curate_products_linkable.py
+        "SELECT brand, name, display_name, url, image_url FROM products_linkable WHERE brand=?",
         (brand,),
     ).fetchall()
     rows = [dict(r) for r in rows]
@@ -369,15 +372,19 @@ def _lookup_recommended_products(conn: sqlite3.Connection, brand: str, product_n
 
 
 def _build_wp_recommended_products_html(products: list, lang: str = "en") -> str:
-    """WP-safe product-card block: title + Shop Now link, laid out as a
-    semantic <table> instead of flex-divs.
+    """WP-safe product-card block: image + title + Shop Now link, laid out
+    as a semantic <table> instead of flex-divs.
 
     WP's content sanitizer strips the `display` CSS property from inline
     styles on <div> (a known kses behaviour — `display:none` is treated as
     a clickjacking risk). Without `display:flex` the cards stacked
     vertically and the title overlapped the button. <table>/<tr>/<td>
     layout doesn't depend on `display:*` so it survives WP sanitization
-    cleanly. (Images deferred — products table has no image_url column.)
+    cleanly.
+
+    Image is the products.image_url scraped from the brand site. If a row
+    is missing image_url the card just omits the <img> — no broken-image
+    placeholder, no layout shift.
     """
     if not products:
         return ""
@@ -392,10 +399,19 @@ def _build_wp_recommended_products_html(products: list, lang: str = "en") -> str
     for p in items:
         dn = p.get("display_name") or p.get("name") or "Product"
         url = p.get("url") or ""
+        img = p.get("image_url") or ""
+        img_html = (
+            f'<img src="{img}" alt="{dn}" '
+            f'style="width:100%;max-width:200px;height:auto;'
+            f'border-radius:8px;margin-bottom:12px;display:block;'
+            f'margin-left:auto;margin-right:auto;" />'
+            if img else ""
+        )
         cells.append(
             f'<td width="{cell_width_pct}%" valign="top" '
             f'style="background:#fff;border:1px solid #eee;border-radius:12px;'
             f'padding:16px;text-align:center;vertical-align:top;">'
+            f'{img_html}'
             f'<div style="font-weight:600;line-height:1.4;color:#333;'
             f'margin-bottom:12px;min-height:44px;">{dn}</div>'
             f'<a href="{url}" target="_blank" rel="noopener" '
@@ -589,12 +605,46 @@ def publish_mamaearth_answer(conn: sqlite3.Connection, answer_id: int) -> dict:
     # E.g. entity="Sunscreen", sub_entity="Oily skin" -> two WP tags.
     tag_ids = _resolve_tag_ids_for_answer(conn, answer_id)
 
+    # Featured image: generate via Imagen if missing, upload to WP, attach
+    # to the post. Reuses the same generator as blog featured images.
+    media_id = None
+    image_b64 = answer.get("image_base64") or ""
+    image_filename = answer.get("image_filename") or ""
+    if not image_b64:
+        try:
+            from blog.step1_generate_blog.generate_blog import generate_blog_image
+            img_bytes, gen_filename = generate_blog_image(title, brand)
+            if img_bytes and gen_filename:
+                import base64 as _b64
+                image_b64 = _b64.b64encode(img_bytes).decode("ascii")
+                image_filename = gen_filename
+                conn.execute(
+                    "UPDATE answers SET image_base64=?, image_filename=? WHERE id=?",
+                    (image_b64, image_filename, answer_id),
+                )
+                conn.commit()
+        except Exception as e:
+            print(f"  [WP FAQ] image generation failed for #{answer_id}: {e}")
+    if image_b64 and image_filename:
+        try:
+            media = _upload_media(image_b64, image_filename)
+            media_id = media.get("id") if media else None
+            if media:
+                conn.execute(
+                    "UPDATE answers SET image_cdn_url=? WHERE id=?",
+                    (media.get("source_url") or None, answer_id),
+                )
+                conn.commit()
+        except Exception as e:
+            print(f"  [WP FAQ] media upload failed for #{answer_id}: {e}")
+
     res = _create_post(
         title=title, content=body, slug=slug, status="publish",
         yoast_focus_keyword=yoast_kw,
         yoast_meta_title=yoast_title,
         yoast_meta_description=yoast_desc,
         tag_ids=tag_ids,
+        featured_media=media_id,
     )
     post_id = str(res["id"])
     url = res.get("link") or (f"{_wp_base()}/{res['slug']}" if res.get("slug") else "")

@@ -138,6 +138,11 @@ export async function publishAnswersBulk(opts: { ids?: number[]; limit?: number 
   );
 }
 
+export async function fetchApprovalStatus() {
+  const { ApprovalStatus } = {} as any; // type-only import avoided; value is the shape from types
+  return request<import('../types').ApprovalStatus>(`/approval-status`);
+}
+
 export async function publishBlog(id: number) {
   return request<{ urls: Record<string, string>; article_ids: Record<string, string>; brand: string; title: string }>(
     `/blog-posts/${id}/publish`,
@@ -280,4 +285,41 @@ export async function fetchQueryList(limit = 100, offset = 0) {
 
 export async function fetchUnderstanding(limit = 50, offset = 0) {
   return { total: 0, rows: [] };
+}
+
+// ── Languages ──
+
+import type { Language } from '../types';
+
+export async function fetchLanguages() {
+  return request<Language[]>(`/languages`);
+}
+
+export async function createLanguage(body: {
+  code: string;
+  name: string;
+  locale_hint: string;
+  enabled_faq?: boolean;
+  enabled_blog?: boolean;
+}) {
+  return request<Language>(`/languages`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateLanguage(
+  code: string,
+  body: Partial<{ name: string; locale_hint: string; enabled_faq: boolean; enabled_blog: boolean }>,
+) {
+  return request<Language>(`/languages/${code}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteLanguage(code: string) {
+  return request<{ ok: boolean; code: string }>(`/languages/${code}`, {
+    method: 'DELETE',
+  });
 }

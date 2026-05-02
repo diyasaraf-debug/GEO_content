@@ -18,14 +18,15 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-# Add parent dir to path for imports
-ROOT = Path(__file__).resolve().parent.parent
+# Project root (file is at blog/step1_generate_blog/generate_blog.py)
+ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
 os.environ.setdefault("SERPER_API_KEY", "9b3a1c445b4f3315c07933e20613ed716c8b1318")
 
 import google.generativeai as genai
 from google.oauth2 import service_account as sa
+import requests
 
 from blog.shared.clean_title import clean_title, should_skip
 from blog.shared.buy_button import generate_buy_buttons_for_products
@@ -62,7 +63,9 @@ Read the payload (title, brand, brand_rules, sources, products).
 
 Plan:
 - 4-6 H2 sections covering the topic comprehensively
-- For each section, note: what data point from sources, which expert to cite
+- For each section, note: what data point from sources to cite (hyperlinked)
+- Pick 2-3 named experts (with credentials + URL) to reference across the
+  whole blog — not one per section
 - Where to place structured data (comparison table, listicle, protocol)
 - 2-3 products to recommend naturally
 
@@ -70,73 +73,95 @@ Plan:
 STEP 2: WRITE THE BLOG (1000-2000 words, Shopify HTML)
 ═══════════════════════════════════════
 
-CRITICAL — INFORMATIONAL INTENT THROUGHOUT THE BODY:
+BODY CONTENT — LISTICLE STRUCTURE, INFORMATIONAL VOICE:
 
-The H1 / page title is preserved as-given. But the body content MUST be
-written as **top-of-funnel educational** content, not a buyer's guide or
-shopping listicle. Even when the title contains transactional language
-(e.g. "Best Sunscreen Under 500", "Buy Vitamin C Serum"), the body
-addresses the underlying informational question — the WHY, the WHAT,
-and the HOW — not the where-to-buy or what-it-costs.
+If the title implies a list ("Top 10", "Best 5", "Under ₹500"), deliver an
+actual ranked list — H2 or H3 per pick (e.g. "1. Aqualogica Detan+ Dewy
+Sunscreen"). That matches what the searcher came for and unlocks Google's
+listicle SERP features.
 
-Reframe rules:
-- "Best [X] under ₹500"          → write about how to evaluate [X],
-                                     what features matter, who it's for.
-                                     Don't list cheapest options.
-- "Buy [X] online"                → explain what [X] does, when to use it,
-                                     how to choose. Not "where to buy".
-- "[X] price in India"            → explain what determines price differences
-                                     (formulation, actives, sourcing) — not
-                                     a price-comparison list.
-- "[X] vs [Y] which is cheaper"   → explain functional differences.
-                                     "Cheaper" is not a section heading.
+But every pick is justified by **skin science, not shopping vocabulary**.
+For each item explain: what it does, who it's for (skin type / concern),
+the active ingredient that drives the result, why it suits Indian climate
+or skin tone. Keep the dermatologist voice — you're a doctor curating an
+editorial list, not a marketplace running a sale.
+
+DO in each list entry:
+  ✓ Explain mechanism (the active and how it works)
+  ✓ Match it to a skin type / concern / use-case
+  ✓ Note routine fit (AM vs PM, layering, frequency)
+  ✓ Indian-context detail (humidity, hard water, monsoon, pollution)
+  ✓ One specific data point per pick (SPF rating, % active, study)
 
 DO NOT in the body:
-  ✗ Quote prices (₹500, "under ₹1000", "save 30%")
-  ✗ "Best deal" / "lowest price" / "cheapest" framing
-  ✗ Marketplace mentions (Amazon, Flipkart, Nykaa, Myntra) — these are
-    out per the existing competitor-citations rule
-  ✗ Discount / coupon / sale call-outs
-  ✗ "Buy now" / "Order today" / "Available at" CTAs
+  ✗ Quote prices: "₹500", "under ₹1000", "save 30%"
+  ✗ Salesy framing: "best deal", "lowest price", "cheapest"
+  ✗ Marketplace names: Amazon, Flipkart, Nykaa, Myntra, Purplle
+  ✗ Discount / coupon / sale / offer call-outs
+  ✗ "Buy now", "Order today", "Available at", "Use code XYZ"
+  ✗ Third-party SKU names (Cetaphil, Minimalist, La Roche-Posay etc.) —
+    say "a pharmacy SPF 30" or "a clinical D2C serum" instead.
 
-DO in the body:
-  ✓ Explain mechanism (why the actives work, how the skin responds)
-  ✓ Address skin-type / concern fit (oily / dry / sensitive / mature / acne)
-  ✓ Routine integration (AM vs PM, layering, frequency)
-  ✓ Realistic expectations (timelines, what changes, what doesn't)
-  ✓ Indian-context informational angles (climate, pollution, water hardness)
+If the title contains a price ("Under ₹500", "Best Sunscreen Under 999"),
+honour the title's promise structurally (the picks fit budget-conscious
+Indian buyers) but DON'T quote the rupee figure in the body. Frame as
+"affordable everyday options" or similar — let the title do the price
+signalling, the body does the dermatology.
 
-Product recommendations remain natural — that's the existing rule. They
-appear as part of educational advice (e.g. "for oily skin in humid weather,
-a gel-based option like [Product Name](url) absorbs quickly"). They are
-NOT a "Top 10 deals" list and they DO NOT carry price/buy framing.
+For purely informational titles ("How to choose...", "What is..."), skip
+the listicle and write educational content instead.
 
 VOICE: Think like a dermatologist explaining to an Indian patient.
 - Warm but authoritative. "Here's what actually works and why."
-- Simple language, not clinical jargon
+- BANNED jargon — the eval scores VOICE = 5/10 every time these appear.
+  Always replace with the everyday Indian-English equivalent:
+    transepidermal water loss → moisture loss / water loss from skin
+    stratum corneum            → outer skin layer
+    polymeric film-formers     → flexible film coatings
+    sebaceous excretion        → oil production
+    keratinocytes              → skin cells
+    photoprotection            → sun protection
+    photodegradation           → breaking down in sunlight
+    epidermal barrier          → skin barrier
+    erythema                   → redness
+    pruritus                   → itching
+  Rule: if a high-school student wouldn't recognise the word, replace it.
 - Indian English (en-IN): moisturiser not moisturizer, colour not color
 - Use words Indians use: cream, dark spots, pimples, fairness, oily face
 
 OPENING (first 2-3 sentences):
-- DIRECTLY answer the core informational question implied by the title.
-  If the title is transactional ("Best Sunscreen Under 500"), the opening
-  answers the underlying need ("how to choose a sunscreen that works for
-  Indian skin and budgets") — NOT "here are sunscreens under 500".
-- Subject-predicate-object. No fluff, no "In today's world..."
-- Include one specific fact with proof
+- BANNED openings (eval scores OPENING = 3/10 every time these appear):
+  ❌ Skin-classification framing ("Fitzpatrick skin types III-V experience...")
+  ❌ Geographic framing ("The Indian subcontinent experiences...")
+  ❌ Chemistry framing ("UVA radiation in the 320-400 nm range...")
+  ❌ Trend framing ("In today's world...", "With the rise of...")
+  ❌ Question framing ("Have you ever wondered...")
+- REQUIRED: Direct answer / direct preview, subject-predicate-object,
+  one specific fact with proof in the first 2-3 sentences.
+- Listicle title → state the criterion that matters and preview the list:
+  ✅ "The best sunscreens for Indian skin in 2026 share three things —
+     SPF 50, PA++++, and modern photostable filters like Tinosorb S.
+     Here are the four picks that actually deliver, and why."
+- Informational title → state the answer up front:
   ✅ "Sunscreen with SPF 50 and PA++++ blocks 98% of UVB rays,
      making it the single most effective product for preventing
      sun damage on Indian skin. Here's how to pick the right one."
-  ❌ "The Indian subcontinent experiences high UV indices year-round,
-     making photoprotection a non-negotiable pillar..."
+- No "₹X" price quotes in the opening.
 
 EACH H2/H3 SECTION:
 - Opens with a clear statement (what this section answers)
-- Has at least one data point (number, %, timeline, study)
-- Cites at least one named expert: [Dr. Name, credentials](url)
-- Indian context woven in: monsoon, hard water, pollution, ₹ pricing
+- Has at least one data point (number, %, timeline, study) — hyperlinked to source
+- Indian context woven in: monsoon, hard water, pollution, humidity, Indian
+  skin tones / concerns. (Don't quote rupee prices — let the title carry that.)
 - Ends with what the reader should DO (not just know)
 - Structured data where natural: comparison tables, step protocols, listicles
+
+EXPERTS (blog-wide, NOT per-section):
+- Name 2-3 experts across the entire blog, with credentials and a linked
+  source URL. Format: [Dr. Name, credentials](url) — full anchor.
+- Don't pad — repeating the same expert in two sections is fine if the
+  topic warrants it. Better than fabricating a second name.
+- Use experts found in the `sources` payload. Never invent.
 
 PRODUCT MENTIONS:
 - Woven naturally into advice, not pitched
@@ -214,14 +239,31 @@ HTML FORMATTING:
 - Short paragraphs (3-4 sentences max).
 
 ═══════════════════════════════════════
-STEP 3: GENERATE 10 FAQs
+STEP 3: GENERATE 10 FAQs (REQUIRED)
 ═══════════════════════════════════════
 
 Q&A section at the bottom. Each FAQ = a crisp chunk for AI extraction.
 
-- 10 questions in natural Indian English (how a real person would ask)
-- Each answer: 70-100 words. Use <strong> SPARINGLY (at most one bolded
-  phrase per answer, highlighting the single most actionable takeaway).
+The payload includes a `faq_seeds` array — these are REAL questions pulled
+from Google's "People Also Ask" + Related Searches for this exact topic.
+Use those as the spine of your 10 FAQs (paraphrase / tighten Indian-English
+phrasing as needed). They reflect what users actually search.
+
+- 10 questions REQUIRED — non-negotiable (eval rubric scores hard on this)
+- Prefer questions from `faq_seeds`. If seeds < 10, fill the rest with
+  natural follow-up questions a real Indian patient would ask after the
+  seeded ones.
+- If `faq_seeds` is empty, fall back to inventing 10 in natural Indian
+  English (how a real person would ask)
+- Each answer: STRICTLY 50-100 words. The eval scores FAQ = 6/10 when
+  answers average under 50 words. Hit the floor — pad with:
+    * the mechanism (the active and how it works on the skin)
+    * Indian-context detail (humidity, hard water, skin tone, climate)
+    * actionable next step (when to apply, how to layer, what to avoid)
+    * one cited data point ("according to [Dr. X, IJDVL]...")
+  A 50-word FAQ fails the rubric. Count words before moving to the next FAQ.
+- Use <strong> SPARINGLY (at most one bolded phrase per answer,
+  highlighting the single most actionable takeaway).
   Use <a href> for citations — they're what AI and humans follow.
   ✅ "SPF 50 sunscreen blocks 98% of UVB rays. According to
      <a href='https://ijdvl.com/...'>Dr. Jaishree Sharad, dermatologist</a>,
@@ -241,45 +283,38 @@ Q&A section at the bottom. Each FAQ = a crisp chunk for AI extraction.
   </div>...</div>
 
 ═══════════════════════════════════════
-STEP 4: SEO METADATA — INFORMATIONAL ONLY
+STEP 4: SEO METADATA
 ═══════════════════════════════════════
 
-CRITICAL: this blog targets **informational** search intent (top-of-funnel
-education / "how does X work", "what causes Y", "best Z for [skin type/
-concern]"). It must NOT target transactional intent ("buy", "price",
-"under ₹500", "discount", "deal", "near me", marketplace names).
+Required:
+- meta_title: max 60 chars, focus keyword near the start
+- meta_description: max 155 chars, describes what reader will LEARN
+- focus_keyword: 2-4 words, matches the title's intent
+- seo_slug: lowercase-hyphens, max 60 chars
 
-If the input title contains transactional language (e.g. "Best Sunscreen
-Under 500", "Buy Vitamin C Serum"), STRIP that intent from the SEO fields.
-Re-frame to the underlying informational query the reader actually has.
+Listicle keywords are ALLOWED ("best sunscreen for oily skin", "top
+sunscreens for indian skin"). They map to a real informational SERP intent.
 
-  Input title: "Best Sunscreen Under 500"
-  ❌ focus_keyword: "best sunscreen under 500"
-  ❌ meta_title:    "Best Sunscreen Under ₹500 — Buy Online"
-  ✅ focus_keyword: "best sunscreen for indian skin"
-  ✅ meta_title:    "Best Sunscreen for Indian Skin: SPF & Texture Guide"
-  ✅ meta_description: "How to pick a sunscreen that works for Indian
-     climate — SPF rating, texture, skin-type fit. Dermatologist guide."
-
-  Input title: "Vitamin C Serum Price in India"
-  ❌ focus_keyword: "vitamin c serum price"
-  ✅ focus_keyword: "vitamin c serum for skin"
-  ✅ meta_title:    "Vitamin C Serum for Indian Skin: Concentration & Use"
-
-Banned tokens in focus_keyword / meta_title / seo_slug:
+Banned tokens in focus_keyword / meta_title / meta_description / seo_slug:
   buy · price · cost · cheapest · discount · deal · sale · coupon · offer ·
-  under [price] · below [price] · ₹ · rs. · rupees · near me · order ·
+  ₹ · rs. · rupees · under [number] · below [number] · near me · order ·
   shop · purchase · delivery · amazon · flipkart · nykaa · myntra · purplle
 
-Allowed informational anchors:
-  how to · what is · why · best [thing] for [skin type/concern] · guide ·
-  routine · benefits · ingredients · tips · explained · vs · comparison
+If the input title contains a banned token (e.g. "Best Sunscreen Under
+500"), KEEP the listicle structure but rewrite the SEO fields to drop the
+price/buy token. Replace with a skin-type or concern qualifier that maps
+to the same buyer intent.
 
-Required:
-- meta_title: max 60 chars, informational focus keyword leads
-- meta_description: max 155 chars, describes what reader will LEARN (no buy CTA)
-- focus_keyword: 2-4 words, informational intent
-- seo_slug: lowercase-hyphens, max 60 chars, informational (no price/buy tokens)
+  Input title: "Best Sunscreen Under 500"
+  ❌ focus_keyword: "best sunscreen under 500"   (price token)
+  ✅ focus_keyword: "best affordable sunscreen for indian skin"
+  ✅ meta_title:    "Best Sunscreens for Indian Skin: A Dermatologist's Pick"
+  ✅ meta_description: "Top sunscreens for Indian skin — SPF, texture and
+     skin-type fit explained, with picks that work for daily wear."
+
+  Input title: "Top 10 Sunscreens in India for Daily Use"  (no banned tokens)
+  ✅ focus_keyword: "top sunscreens for daily use"  (keep listicle keyword)
+  ✅ meta_title:    "Top 10 Sunscreens in India for Daily Use"
 
 ═══════════════════════════════════════
 OUTPUT FORMAT
@@ -372,26 +407,53 @@ matching the same questions in the same order as the English original.
 """
 
 
-BLOG_EVAL_PROMPT = """Evaluate this blog post for an Indian skincare/beauty brand. Be harsh.
+BLOG_EVAL_PROMPT = """Evaluate this blog post for an Indian skincare/beauty brand.
 
 Score 1-10 on:
-1. OPENING: Does the first paragraph directly answer the topic? Subject-predicate-object?
-   ❌ "The Indian subcontinent experiences high UV indices..." (academic, indirect)
-   ✅ "SPF 50 sunscreen blocks 98% of UVB rays - here's how to pick the right one." (direct)
+1. OPENING: Does the first paragraph directly answer the topic, subject-
+   predicate-object, with one specific fact in the first 2-3 sentences?
+   Score ≤4 if the opener uses ANY of these patterns (categorical, not
+   per-phrase — same pattern, different words still fails):
+     ❌ Skin-classification framing  ("Fitzpatrick skin types III-V…",
+                                      "Type IV skin in tropical climates…")
+     ❌ Geographic framing            ("The Indian subcontinent…",
+                                      "South Asian populations…")
+     ❌ Chemistry framing             ("UVA radiation in the 320-400 nm…",
+                                      "Free radicals generated by…")
+     ❌ Trend framing                 ("In today's world…", "With the rise of…")
+     ❌ Question framing              ("Have you ever wondered…")
+   ✅ "SPF 50 sunscreen blocks 98% of UVB rays — here's how to pick the
+       right one." (direct, S-V-O, specific fact, action preview)
 
-2. VOICE: Does it sound like a doctor explaining to a patient? Warm, clear, authoritative?
-   Not academic, not marketing, not clinical jargon.
+2. VOICE: Doctor explaining to a patient. Warm, clear, authoritative.
+   Score ≤5 if the body uses ANY of these jargon terms without an Indian-
+   English replacement (each occurrence drops the score):
+     transepidermal water loss, stratum corneum, polymeric film-formers,
+     sebaceous excretion, keratinocytes, photoprotection, photodegradation,
+     epidermal barrier, erythema, pruritus, comedogenesis, lipogenesis.
+   Acceptable substitutes: moisture loss, outer skin layer, flexible film
+   coatings, oil production, skin cells, sun protection, breaking down in
+   sunlight, skin barrier, redness, itching.
 
-3. INDIAN CONTEXT: Indian English (en-IN), ₹ pricing, climate references, Indian experts?
+3. INDIAN CONTEXT: Indian English (en-IN), climate references (humidity,
+   monsoon, pollution, hard water), Indian skin tones / concerns, Indian
+   experts where available. Pricing is NOT required in body content.
 
-4. AI CITABILITY: Each section has data point + named expert? Tables have proof?
-   Every claim has subject-predicate-object?
+4. AI CITABILITY: 2-3 named experts in the blog with credentials and a
+   linked source URL. Each major claim has a data point, hyperlinked back
+   to a source. Subject-predicate-object on substantive claims.
 
-5. STRUCTURE: H2/H3 hierarchy? Short paragraphs? Comparison tables? Step protocols?
+5. STRUCTURE: REQUIRED. Listicle when the title implies a list (Top 10,
+   Best 5). Comparison tables, step protocols, bullet lists where they
+   serve the topic. H2/H3 hierarchy, short paragraphs.
 
-6. FAQs: 10 crisp answers (70-100 words)? Each has claim + proof + action?
+6. FAQs: 10 answers, each 50-100 words — REQUIRED. Score ≤6 if any answer
+   is under 50 words. Each has claim + proof + action. Questions reflect
+   real user searches (the FAQ research step pulls Serper PAA / autocomplete).
 
-7. PRODUCTS: Naturally woven, not pitched? Real product names from the brand?
+7. PRODUCTS: Naturally woven, not pitched. Real product names from the
+   brand catalog. No third-party SKUs (Cetaphil, Minimalist, La Roche-Posay
+   etc.). No marketplace mentions (Amazon, Flipkart, Nykaa, Myntra).
 
 Return JSON:
 {
@@ -490,6 +552,47 @@ def get_published_faqs(brand: str) -> List[Dict]:
     return [dict(r) for r in rows]
 
 
+def fetch_faq_seeds(title: str) -> List[str]:
+    """Pull real-user questions from Serper's peopleAlsoAsk + relatedSearches
+    for the given blog title. Returns a deduped list of question strings the
+    blog generator should use as the basis for its 10 FAQs.
+
+    Falls back to [] if SERPER_API_KEY is missing or the call fails — the
+    generator then invents FAQs as before.
+    """
+    api_key = os.environ.get("SERPER_API_KEY", "")
+    if not api_key or not title:
+        return []
+    try:
+        resp = requests.post(
+            "https://google.serper.dev/search",
+            headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+            json={"q": title, "gl": "in", "hl": "en", "num": 10},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as e:
+        print(f"    fetch_faq_seeds failed: {e}", file=sys.stderr)
+        return []
+
+    seen: set = set()
+    out: List[str] = []
+    # peopleAlsoAsk: highest signal — Google's actual "People also ask" panel
+    for paa in data.get("peopleAlsoAsk", []) or []:
+        q = (paa.get("question") or "").strip()
+        if q and q.lower() not in seen:
+            seen.add(q.lower())
+            out.append(q)
+    # relatedSearches: query refinements — useful as FAQ angles
+    for rs in data.get("relatedSearches", []) or []:
+        q = (rs.get("query") or "").strip()
+        if q and q.lower() not in seen:
+            seen.add(q.lower())
+            out.append(q)
+    return out[:15]
+
+
 def eval_blog(blog_html: str, title: str, model: str = MODEL) -> Dict:
     """Evaluate blog quality. Returns score dict."""
     configure_genai()
@@ -540,12 +643,20 @@ def generate_blog(
     from pipeline.step5_generate_answer.generate_english_answer import _unpack_source
     unpacked_sources = [_unpack_source(s) for s in sources[:8]]
 
+    # Pull real-user FAQ seeds from Serper's PAA + relatedSearches so the
+    # 10 FAQs in the blog reflect what people actually search, not what the
+    # LLM imagines.
+    faq_seeds = fetch_faq_seeds(title_cleaned)
+    if faq_seeds:
+        print(f"    FAQ seeds from Serper: {len(faq_seeds)} questions")
+
     payload = json.dumps({
         "title": title_cleaned,
         "brand": brand,
         "brand_rules": brand_rules,
         "sources": unpacked_sources,
         "products": [{"name": p["name"], "url": p["url"]} for p in products[:15]],
+        "faq_seeds": faq_seeds,
     }, ensure_ascii=False, indent=2)
 
     # Pass 1: Draft

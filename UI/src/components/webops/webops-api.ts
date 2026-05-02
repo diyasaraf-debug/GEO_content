@@ -1,7 +1,8 @@
-export const WEBOPS_BASE = (import.meta.env.VITE_WEBOPS_URL as string | undefined) ?? 'http://localhost:3001';
+export const WEBOPS_BASE = (import.meta.env.VITE_WEBOPS_URL as string | undefined) ?? 'http://localhost:3000';
 
-export const WEBOPS_BRANDS = ['Aqualogica', "Dr. Sheth's", 'The Derma Co', 'BBlunt'] as const;
+export const WEBOPS_BRANDS = ['Aqualogica', "Dr. Sheth's", 'The Derma Co', 'BBlunt', 'aqua-staging'] as const;
 export type WebopsBrand = (typeof WEBOPS_BRANDS)[number];
+const DEFAULT_WEBOPS_BRAND: WebopsBrand = 'Aqualogica';
 
 const BRAND_STORAGE_KEY = 'contentus.webops.brand';
 
@@ -10,7 +11,7 @@ let _selectedBrand: string = (() => {
     const stored = localStorage.getItem(BRAND_STORAGE_KEY);
     if (stored && (WEBOPS_BRANDS as readonly string[]).includes(stored)) return stored;
   } catch { /* localStorage unavailable */ }
-  return WEBOPS_BRANDS[0];
+  return DEFAULT_WEBOPS_BRAND;
 })();
 
 export function getSelectedBrand(): string {
@@ -38,6 +39,7 @@ const BRANDLESS_PATHS = new Set<string>([
   '/api/workflows/run',
   '/api/workflows/queue',
   '/api/run',
+  '/api/run/status',
   '/api/variants/title',
   '/api/metafields/upsert',
   '/api/state/reset',
@@ -67,8 +69,8 @@ export async function wapi<T = unknown>(path: string, init?: RequestInit): Promi
 }
 
 export type ConnStatus = 'loading' | 'online' | 'offline';
-export type SubTab = 'operate' | 'review' | 'catalog' | 'config';
-export type ConfigTab = 'attributes' | 'templates' | 'rules' | 'automation' | 'integrations' | 'breadcrumbs' | 'catalog-mapping';
+export type SubTab = 'operate' | 'review' | 'catalog' | 'kb' | 'config';
+export type ConfigTab = 'attributes' | 'templates' | 'rules' | 'automation' | 'integrations' | 'breadcrumbs' | 'tag-mappings';
 export type RunCategory = 'content' | 'structure' | 'data' | 'advanced';
 export type ContentField = 'meta_title' | 'meta_description' | 'breadcrumbs' | 'image_alt_text';
 export type RunOperation = RunCategory | ContentField;
@@ -113,6 +115,7 @@ export interface Variant {
 export interface Product {
   id: string;
   handle: string;
+  brand?: string;
   title: ManagedValue<string>;
   descriptionHtml?: ManagedValue<string>;
   seoTitle?: ManagedValue<string>;
@@ -122,6 +125,7 @@ export interface Product {
   sptCategory?: ManagedValue<string>;
   status: 'active' | 'draft' | 'archived';
   tags: string[];
+  collections: string[];
   images: ProductImage[];
   variants: Variant[];
   metafields: Record<string, ManagedValue | undefined>;
@@ -177,7 +181,7 @@ export interface FillRateEntry {
 export interface RunSession {
   id: string;
   createdAt: string;
-  scope: { type: string; productType?: string; productIds?: string[] };
+  scope: { type: string; brand?: string; maxProducts?: number; productType?: string; productIds?: string[] };
   categories: string[];
   dryRun: boolean;
   minConfidenceForAutoApply: number;
@@ -191,6 +195,27 @@ export interface RunSession {
     errors: number;
   };
   errors?: Array<{ productId: string; error: string }>;
+}
+
+export interface AsyncRunStatus {
+  id: string;
+  state: 'running' | 'complete' | 'failed';
+  createdAt: string;
+  updatedAt: string;
+  scope: { type: string; brand?: string; maxProducts?: number; productType?: string; productIds?: string[] };
+  categories: string[];
+  dryRun: boolean;
+  progress: {
+    totalProducts: number;
+    completedProducts: number;
+    currentProductId?: string;
+    changesGenerated: number;
+    autoApplied: number;
+    queued: number;
+    errors: number;
+  };
+  result?: RunSession;
+  error?: string;
 }
 
 export interface OperationsSummary {
@@ -227,6 +252,39 @@ export interface MetafieldDef {
   frontendVisible: boolean;
   usedIn: string[];
   stability: Stability;
+}
+
+// Live registry response from GET /api/metafields/registry (lowercase fillMethod
+// to match backend; UI capitalizes on display).
+export type LiveFillMethod = 'ai' | 'ocr' | 'manual';
+
+export interface MetafieldRegistryRow {
+  namespace: string;
+  key: string;
+  owner: 'product' | 'variant' | 'image' | 'page';
+  type: string;
+  label: string;
+  description: string;
+  allowedValues?: string[];
+  overwritePolicy: 'never_overwrite_manual' | 'allow_if_empty' | 'allow_if_auto';
+  visibility: {
+    visibleOnStorefront: boolean;
+    visibleInInternalUi: boolean;
+    schemaEligible: boolean;
+    kbEligible: boolean;
+    agenticCatalogEligible: boolean;
+  };
+  lockState: 'auto_managed' | 'manual_lock' | 'compliance_lock';
+  fillMethod: LiveFillMethod;
+  fillRate: { filled: number; total: number; percent: number };
+  usedIn: string[];
+  stability: Stability;
+}
+
+export interface MetafieldRegistryResponse {
+  brand: string;
+  rows: MetafieldRegistryRow[];
+  generatedAt: string;
 }
 
 export interface ContentTemplate {

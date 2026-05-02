@@ -18,8 +18,8 @@ export const workflowDefinitions: WorkflowDefinition[] = [
   {
     key: "image_uploaded",
     label: "Image Uploaded",
-    description: "Generate alt text, hidden image description, OCR extraction, and QA flags.",
-    autoApplyFields: ["altText", "description"],
+    description: "Generate alt text, OCR extraction, and QA flags.",
+    autoApplyFields: ["altText"],
     approvalRequiredFields: ["clinical_results"]
   },
   {

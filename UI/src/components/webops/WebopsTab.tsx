@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Zap, ClipboardCheck, LayoutGrid, Settings,
+  Zap, ClipboardCheck, LayoutGrid, Settings, BookOpen,
   ChevronDown, RefreshCw, Menu, CheckCircle, XCircle, Clock,
 } from 'lucide-react';
 import {
@@ -15,6 +15,7 @@ import {
 import OperationsScreen from './screens/RunScreen';
 import ReviewScreen from './screens/ReviewScreen';
 import CatalogScreen from './screens/CatalogScreen';
+import KbScreen from './screens/KbScreen';
 import ConfigScreen from './screens/ConfigScreen';
 
 const BRANDS = WEBOPS_BRANDS.map((id) => ({ id, label: id }));
@@ -73,7 +74,7 @@ export default function WebopsTab() {
             <XCircle size={24} className="text-red-400 mx-auto mb-3" />
             <p className="text-sm text-editorial-muted mb-3">WebOps backend is unreachable</p>
             <code className="text-xs bg-cream-dark px-3 py-1.5 rounded border border-cream-border text-navy block w-fit mx-auto mb-4">
-              cd shopify-webops && PORT=3001 npm start
+              cd shopify-webops && node --env-file=.env src/server.ts
             </code>
             <button onClick={refresh} className="btn-secondary text-xs">Try again</button>
           </div>
@@ -93,7 +94,8 @@ export default function WebopsTab() {
               />
             )}
             {subTab === 'catalog' && <CatalogScreen brand={brand} />}
-            {subTab === 'config'  && <ConfigScreen />}
+            {subTab === 'kb'      && <KbScreen brand={brand} />}
+            {subTab === 'config'  && <ConfigScreen brand={brand} />}
           </>
         )}
       </div>
@@ -119,6 +121,7 @@ const NAV_ITEMS: { id: SubTab; label: string; icon: typeof Zap }[] = [
   { id: 'operate',  label: 'Operate',  icon: Zap           },
   { id: 'review',   label: 'Review',   icon: ClipboardCheck },
   { id: 'catalog',  label: 'Catalog',  icon: LayoutGrid    },
+  { id: 'kb',       label: 'KB',       icon: BookOpen      },
   { id: 'config',   label: 'Config',   icon: Settings      },
 ];
 

@@ -36,12 +36,12 @@ sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
-from pipeline.publish.shopify import SHOPIFY_API_VERSION, get_brand_config
-from blog.publish_blog import (
+from pipeline.step7_publish.publish_to_shopify import SHOPIFY_API_VERSION, get_brand_config
+from blog.step3_publish.publish_to_shopify import (
     ARTICLE_AUTHOR, LANGUAGES,
     _build_body, _lang_schema, refresh_brand_token,
 )
-from blog.buy_button import generate_buy_buttons_for_products
+from blog.shared.buy_button import generate_buy_buttons_for_products
 
 DB_PATH = str(ROOT / "data" / "bpc_pipeline.db")
 

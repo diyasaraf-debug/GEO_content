@@ -5,6 +5,16 @@ import { DatabaseSync } from "node:sqlite";
 import { seedState } from "../../data/seed-state.ts";
 import type { PersistedState } from "../runtime/state.ts";
 
+type AuditPayload = {
+  id: string;
+  timestamp?: string;
+  brand?: string | null;
+  actor?: string | null;
+  action?: string | null;
+  entityId?: string | null;
+  [key: string]: unknown;
+};
+
 const defaultDbPath = resolve(process.cwd(), "storage", "webops.db");
 const dbPath = process.env.SQLITE_PATH
   ? resolve(process.cwd(), process.env.SQLITE_PATH)
@@ -120,6 +130,21 @@ function initializeDatabase(db: DatabaseSync) {
     db.exec("CREATE INDEX IF NOT EXISTS idx_products_brand ON products(brand)");
   }
 
+  // Idempotent migration: audit_log gains indexed columns for filtered queries
+  const auditCols = db.prepare("PRAGMA table_info(audit_log)").all() as Array<{
+    name: string;
+  }>;
+  const auditColNames = new Set(auditCols.map((c) => c.name));
+  if (!auditColNames.has("timestamp")) db.exec("ALTER TABLE audit_log ADD COLUMN timestamp TEXT");
+  if (!auditColNames.has("brand")) db.exec("ALTER TABLE audit_log ADD COLUMN brand TEXT");
+  if (!auditColNames.has("actor")) db.exec("ALTER TABLE audit_log ADD COLUMN actor TEXT");
+  if (!auditColNames.has("action")) db.exec("ALTER TABLE audit_log ADD COLUMN action TEXT");
+  if (!auditColNames.has("entity_id")) db.exec("ALTER TABLE audit_log ADD COLUMN entity_id TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_audit_brand ON audit_log(brand)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(action)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity_id)");
+
   const hasBrandStore = db
     .prepare("SELECT value_json FROM app_meta WHERE key = ?")
     .get("brand_store") as { value_json?: string } | undefined;
@@ -141,6 +166,88 @@ export function getDatabase() {
 
 export function getDatabasePath() {
   return dbPath;
+}
+
+// ─── Audit log direct append / query / retention ──────────────────────────
+
+export type AuditRow = {
+  id: string;
+  timestamp: string;
+  brand: string | null;
+  actor: string | null;
+  action: string | null;
+  entity_id: string | null;
+  value_json: string;
+};
+
+export function appendAuditEntry(entry: {
+  id: string;
+  timestamp: string;
+  action: string;
+  entityId: string;
+  actor: string;
+  brand?: string | null;
+  payload: Record<string, unknown>;
+}) {
+  const db = getDatabase();
+  db.prepare(
+    "INSERT OR REPLACE INTO audit_log (id, value_json, timestamp, brand, actor, action, entity_id) VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ).run(
+    entry.id,
+    JSON.stringify({ ...entry.payload, id: entry.id, timestamp: entry.timestamp, action: entry.action, entityId: entry.entityId, actor: entry.actor, brand: entry.brand ?? null }),
+    entry.timestamp,
+    entry.brand ?? null,
+    entry.actor,
+    entry.action,
+    entry.entityId
+  );
+}
+
+export function queryAuditLog(filters: {
+  brand?: string;
+  action?: string;
+  entityId?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+}): AuditRow[] {
+  const db = getDatabase();
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  if (filters.brand) {
+    clauses.push("brand = ?");
+    params.push(filters.brand);
+  }
+  if (filters.action) {
+    clauses.push("action = ?");
+    params.push(filters.action);
+  }
+  if (filters.entityId) {
+    clauses.push("entity_id = ?");
+    params.push(filters.entityId);
+  }
+  if (filters.since) {
+    clauses.push("timestamp >= ?");
+    params.push(filters.since);
+  }
+  if (filters.until) {
+    clauses.push("timestamp <= ?");
+    params.push(filters.until);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const limit = Math.min(Math.max(filters.limit ?? 200, 1), 2000);
+  const sql = `SELECT id, timestamp, brand, actor, action, entity_id, value_json FROM audit_log ${where} ORDER BY timestamp DESC LIMIT ?`;
+  return db.prepare(sql).all(...params, limit) as AuditRow[];
+}
+
+export function pruneAuditLog(retentionDays: number): { pruned: number } {
+  if (retentionDays <= 0) return { pruned: 0 };
+  const db = getDatabase();
+  const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+  const res = db
+    .prepare("DELETE FROM audit_log WHERE timestamp IS NOT NULL AND timestamp < ?")
+    .run(cutoff);
+  return { pruned: Number(res.changes ?? 0) };
 }
 
 export function readStateFromDb(): PersistedState {
@@ -221,12 +328,22 @@ export function writeStateToDb(state: PersistedState) {
       upsertProduct.run(product.id, product.brand ?? null, JSON.stringify(product));
     }
 
-    // audit_log: append-only — INSERT OR IGNORE so existing entries are never rewritten
+    // audit_log: append-only — INSERT OR IGNORE so existing entries are never rewritten.
+    // Indexed columns populated from the entry payload for filtered queries.
     const upsertAudit = db.prepare(
-      "INSERT OR IGNORE INTO audit_log (id, value_json) VALUES (?, ?)"
+      "INSERT OR IGNORE INTO audit_log (id, value_json, timestamp, brand, actor, action, entity_id) VALUES (?, ?, ?, ?, ?, ?, ?)"
     );
     for (const entry of state.auditLog) {
-      upsertAudit.run(entry.id, JSON.stringify(entry));
+      const e = entry as AuditPayload;
+      upsertAudit.run(
+        entry.id,
+        JSON.stringify(entry),
+        e.timestamp ?? null,
+        e.brand ?? null,
+        e.actor ?? null,
+        e.action ?? null,
+        e.entityId ?? null
+      );
     }
 
     // approval_queue: items mutate in place (pending → applied/rejected), always replace

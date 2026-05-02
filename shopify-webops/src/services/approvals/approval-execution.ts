@@ -8,6 +8,7 @@ import {
   deleteShopifyMetafield,
   syncSingleProductFromShopify,
   updateShopifyFileAlt,
+  updateShopifyInventoryItem,
   updateShopifyProduct,
   setShopifyMetafield
 } from "../shopify/shopify.ts";
@@ -55,6 +56,8 @@ function getPreviousValue(state: ReturnType<typeof loadState>, suggestion: Sugge
       const product = state.products.find((p) => p.id === suggestion.entityId);
       const variant = product?.variants.find((v) => v.id === variantId);
       if (variant && attr === "title") return variant.title;
+      if (variant && attr === "barcode") return variant.barcode ?? null;
+      if (variant && attr === "weight") return variant.weightGrams?.value ?? null;
     }
     return undefined;
   }
@@ -115,6 +118,13 @@ async function resolveMetafieldType(brand: string, key: string): Promise<string 
   const fromRegistry = getMetafieldType(key);
   if (fromRegistry) return fromRegistry;
   return getLiveMetafieldType(brand, key);
+}
+
+function parseVariantWeight(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
 }
 
 function applyLocalProductChange(product: Product, suggestion: SuggestedChange): Product {
@@ -292,23 +302,61 @@ async function pushSuggestionToShopify(
   }
 
   if (suggestion.entityType === "variant") {
-    const m = suggestion.field.match(/^variant:(.+):title$/);
+    const m = suggestion.field.match(/^variant:(.+):(title|barcode|weight)$/);
     if (m) {
       const variantId = m[1];
+      const attr = m[2];
       const productId = suggestion.entityId;
-      const result: any = await bulkUpdateShopifyVariants(brand, {
-        productId,
-        variants: [{ id: variantId, title: String(suggestion.proposedValue) }]
-      });
-      const errs = result?.productVariantsBulkUpdate?.userErrors ?? [];
-      if (errs.length) {
+      if (attr === "title" || attr === "barcode") {
+        const variantPatch = attr === "title"
+          ? { id: variantId, title: String(suggestion.proposedValue) }
+          : { id: variantId, barcode: suggestion.proposedValue == null ? "" : String(suggestion.proposedValue) };
+        const result: any = await bulkUpdateShopifyVariants(brand, {
+          productId,
+          variants: [variantPatch]
+        });
+        const errs = result?.productVariantsBulkUpdate?.userErrors ?? [];
+        if (errs.length) {
+          return {
+            applied: true,
+            shopifyApplied: false,
+            message: `Applied locally. Shopify variant push errors: ${errs.map((e: any) => e.message).join("; ")}`
+          };
+        }
         return {
           applied: true,
-          shopifyApplied: false,
-          message: `Applied locally. Shopify variant push errors: ${errs.map((e: any) => e.message).join("; ")}`
+          shopifyApplied: true,
+          message: attr === "title"
+            ? "Applied variant title to Shopify."
+            : "Applied variant barcode to Shopify."
         };
       }
-      return { applied: true, shopifyApplied: true, message: "Applied variant title to Shopify." };
+
+      if (attr === "weight") {
+        const state = loadState();
+        const product = state.products.find((item) => item.id === productId);
+        const variant = product?.variants.find((item) => item.id === variantId);
+        if (!variant?.inventoryItemId) {
+          return {
+            applied: true,
+            shopifyApplied: false,
+            message: "Applied locally. Shopify weight push skipped because inventory item ID is missing."
+          };
+        }
+        const weight = parseVariantWeight(suggestion.proposedValue);
+        if (weight == null) {
+          return {
+            applied: true,
+            shopifyApplied: false,
+            message: "Applied locally. Shopify weight push skipped because the proposed weight is empty or invalid."
+          };
+        }
+        await updateShopifyInventoryItem(brand, {
+          id: variant.inventoryItemId,
+          weightGrams: weight
+        });
+        return { applied: true, shopifyApplied: true, message: "Applied variant weight to Shopify." };
+      }
     }
   }
 
@@ -349,14 +397,39 @@ export async function applyApprovedSuggestion(
       suggestion.entityType === "variant"
       && product.id === suggestion.entityId
       && variantIdFromField
-      && variantAttrFromField === "title"
     ) {
       changed = true;
       return {
         ...product,
         variants: product.variants.map((v) =>
           v.id === variantIdFromField
-            ? { ...v, title: String(suggestion.proposedValue) }
+            ? {
+                ...v,
+                ...(variantAttrFromField === "title"
+                  ? { title: String(suggestion.proposedValue) }
+                  : {}),
+                ...(variantAttrFromField === "barcode"
+                  ? {
+                      barcode:
+                        suggestion.proposedValue == null || suggestion.proposedValue === ""
+                          ? undefined
+                          : String(suggestion.proposedValue)
+                    }
+                  : {}),
+                ...(variantAttrFromField === "weight"
+                  ? {
+                      weightGrams:
+                        parseVariantWeight(suggestion.proposedValue) == null
+                          ? undefined
+                          : createManagedValue(
+                              parseVariantWeight(suggestion.proposedValue) as number,
+                              "manual_verified",
+                              v.id,
+                              { reviewed: true }
+                            )
+                    }
+                  : {})
+              }
             : v
         )
       };
@@ -393,6 +466,47 @@ export async function applyApprovedSuggestion(
             };
           }
           return image;
+        })
+      };
+    }
+
+    if (
+      rollbackSnapshot.entityType === "variant"
+      && product.id === rollbackSnapshot.entityId
+      && rollbackSnapshot.field
+    ) {
+      const match = rollbackSnapshot.field.match(/^variant:(.+):(title|weight|barcode)$/);
+      if (!match) return product;
+      const [, variantId, attr] = match;
+      changed = true;
+      return {
+        ...product,
+        variants: product.variants.map((variant) => {
+          if (variant.id !== variantId) return variant;
+          if (attr === "title") {
+            return { ...variant, title: String(rollbackSnapshot.previousValue ?? "") };
+          }
+          if (attr === "barcode") {
+            return {
+              ...variant,
+              barcode:
+                rollbackSnapshot.previousValue == null || rollbackSnapshot.previousValue === ""
+                  ? undefined
+                  : String(rollbackSnapshot.previousValue)
+            };
+          }
+          return {
+            ...variant,
+            weightGrams:
+              parseVariantWeight(rollbackSnapshot.previousValue) == null
+                ? undefined
+                : createManagedValue(
+                    parseVariantWeight(rollbackSnapshot.previousValue) as number,
+                    "manual_verified",
+                    variant.id,
+                    { reviewed: true }
+                  )
+          };
         })
       };
     }
@@ -711,6 +825,55 @@ export async function rollbackAppliedChange(
             shopifyApplied: true,
             message: "Rolled back image alt text in Shopify."
           };
+        }
+      } else if (
+        rollbackSnapshot.entityType === "variant" &&
+        rollbackSnapshot.field
+      ) {
+        const match = rollbackSnapshot.field.match(/^variant:(.+):(title|weight|barcode)$/);
+        if (match) {
+          const [, variantId, attr] = match;
+          if (attr === "title" || attr === "barcode") {
+            const result: any = await bulkUpdateShopifyVariants(options.brand, {
+              productId: rollbackSnapshot.entityId,
+              variants: [
+                attr === "title"
+                  ? { id: variantId, title: String(rollbackSnapshot.previousValue ?? "") }
+                  : { id: variantId, barcode: rollbackSnapshot.previousValue == null ? "" : String(rollbackSnapshot.previousValue) }
+              ]
+            });
+            const errs = result?.productVariantsBulkUpdate?.userErrors ?? [];
+            shopifyRollback = errs.length
+              ? {
+                  shopifyApplied: false,
+                  message: `Local rollback applied. Shopify variant rollback errors: ${errs.map((e: any) => e.message).join("; ")}`
+                }
+              : {
+                  shopifyApplied: true,
+                  message: attr === "title"
+                    ? "Rolled back variant title in Shopify."
+                    : "Rolled back variant barcode in Shopify."
+                };
+          } else {
+            const product = state.products.find((item) => item.id === rollbackSnapshot.entityId);
+            const variant = product?.variants.find((item) => item.id === variantId);
+            const weight = parseVariantWeight(rollbackSnapshot.previousValue);
+            if (!variant?.inventoryItemId || weight == null) {
+              shopifyRollback = {
+                shopifyApplied: false,
+                message: "Local rollback applied. Shopify weight rollback skipped because inventory item ID or previous weight is unavailable."
+              };
+            } else {
+              await updateShopifyInventoryItem(options.brand, {
+                id: variant.inventoryItemId,
+                weightGrams: weight
+              });
+              shopifyRollback = {
+                shopifyApplied: true,
+                message: "Rolled back variant weight in Shopify."
+              };
+            }
+          }
         }
       }
     } catch (error) {

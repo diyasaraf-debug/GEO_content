@@ -16,9 +16,6 @@ export function buildCatalogHealth(products: Product[]): CatalogHealthSnapshot {
   const descriptionsFilled = products.filter((product) => product.descriptionHtml?.value).length;
   const categoriesFilled = products.filter((product) => product.sptCategory?.value).length;
   const altFilled = products.flatMap((product) => product.images).filter((image) => image.altText?.value).length;
-  const imageDescriptionsFilled = products
-    .flatMap((product) => product.images)
-    .filter((image) => image.description?.value).length;
   const variantTitlesFixed = products
     .flatMap((product) => product.variants)
     .filter((variant) => variant.title !== "Default Title").length;
@@ -39,7 +36,6 @@ export function buildCatalogHealth(products: Product[]): CatalogHealthSnapshot {
       descriptions: coverage(descriptionsFilled, products.length),
       categories: coverage(categoriesFilled, products.length),
       imageAltText: coverage(altFilled, imageCount),
-      imageDescriptions: coverage(imageDescriptionsFilled, imageCount),
       variantTitles: coverage(variantTitlesFixed, variantCount)
     },
     issues

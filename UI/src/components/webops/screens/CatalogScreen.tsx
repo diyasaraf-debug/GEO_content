@@ -26,6 +26,16 @@ interface CollectionsListResponse {
   error?: string;
 }
 
+interface ClinicalExtraction {
+  spf?: string;
+  pa?: string;
+  activeIngredients?: Array<{ name: string; percent?: string }>;
+  claims?: string[];
+  certifications?: string[];
+  warnings?: string[];
+  rawText?: string;
+}
+
 // ─── List view ────────────────────────────────────────────────────────────────
 
 type CatalogView = 'products' | 'collections';
@@ -315,9 +325,29 @@ function ProductDetail({ product, fillRate, onBack, onRefresh, brand }: {
   brand: string;
 }) {
   const [activeTab, setActiveTab] = useState<DetailTab>('content');
+  const [assigningSpt, setAssigningSpt] = useState(false);
+  const [detailMsg, setDetailMsg] = useState<string | null>(null);
   if (!product || !fillRate) return <div className="py-16 text-center text-editorial-muted text-sm">Product data unavailable</div>;
 
   const sptValue = product.sptCategory?.value;
+
+  async function handleSuggestSpt() {
+    setAssigningSpt(true);
+    setDetailMsg(null);
+    try {
+      await wapi('/api/workflows/run', {
+        method: 'POST',
+        body: JSON.stringify({ trigger: 'product_updated', productId: product.id }),
+      });
+      setActiveTab('content');
+      setDetailMsg('SPT suggestion refreshed. Review the inline SPT row or pending approvals.');
+      onRefresh();
+    } catch (e) {
+      setDetailMsg(`SPT suggestion failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
+    } finally {
+      setAssigningSpt(false);
+    }
+  }
 
   return (
     <div>
@@ -343,12 +373,23 @@ function ProductDetail({ product, fillRate, onBack, onRefresh, brand }: {
             <Tag size={9} /> SPT: {sptValue}
           </span>
         ) : (
-          <button className="flex items-center gap-1 text-2xs text-editorial-muted/50 border border-dashed border-cream-border px-2 py-0.5 rounded hover:text-navy hover:border-navy/30 transition-colors">
-            <Plus size={9} /> Assign SPT
+          <button
+            onClick={handleSuggestSpt}
+            disabled={assigningSpt}
+            className="flex items-center gap-1 text-2xs text-editorial-muted/50 border border-dashed border-cream-border px-2 py-0.5 rounded hover:text-navy hover:border-navy/30 transition-colors disabled:opacity-60"
+          >
+            {assigningSpt ? <Loader2 size={9} className="animate-spin" /> : <Plus size={9} />}
+            {assigningSpt ? 'Suggesting SPT…' : 'Suggest SPT'}
           </button>
         )}
         <span className="text-2xs text-editorial-muted/40">Fill rate: <span className="font-medium text-editorial-muted">{fillRate.fillRate.overall}%</span></span>
       </div>
+      {detailMsg && (
+        <div className="mb-4 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-sm text-editorial-text flex items-center justify-between">
+          <span>{detailMsg}</span>
+          <button onClick={() => setDetailMsg(null)} className="text-editorial-muted hover:text-navy text-xs">×</button>
+        </div>
+      )}
 
       {/* ── Tab bar ── */}
       <div className="flex items-center gap-0 border-b border-cream-border mb-5">
@@ -363,7 +404,7 @@ function ProductDetail({ product, fillRate, onBack, onRefresh, brand }: {
       </div>
 
       {/* ── Tab content ── */}
-      {activeTab === 'content'     && <ContentTab product={product} onRefresh={onRefresh} />}
+      {activeTab === 'content'     && <ContentTab product={product} onRefresh={onRefresh} onViewHistory={() => setActiveTab('activity')} />}
       {activeTab === 'metafields'  && <MetafieldsTab product={product} onRefresh={onRefresh} />}
       {activeTab === 'images'      && <ImagesTab product={product} onRefresh={onRefresh} />}
       {activeTab === 'variants'    && <VariantsTab product={product} brand={brand} onRefresh={onRefresh} />}
@@ -399,7 +440,7 @@ type PendingSuggestion = {
   };
 };
 
-function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () => void }) {
+function ContentTab({ product, onRefresh, onViewHistory }: { product: Product; onRefresh: () => void; onViewHistory: () => void }) {
   const [regen, setRegen] = useState(false);
   const [pending, setPending] = useState<PendingSuggestion[]>([]);
   const [actingId, setActingId] = useState<string | null>(null);
@@ -410,6 +451,7 @@ function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () =>
     { field: 'Description',     key: 'descriptionHtml', value: product.descriptionHtml?.value?.replace(/<[^>]*>/g, ''),               reviewed: product.descriptionHtml?.reviewed },
     { field: 'SEO Title',       key: 'seoTitle',        value: product.seoTitle?.value,                                                reviewed: product.seoTitle?.reviewed        },
     { field: 'SEO Description', key: 'seoDescription',  value: product.seoDescription?.value,                                         reviewed: product.seoDescription?.reviewed  },
+    { field: 'SPT Category',    key: 'sptCategory',     value: product.sptCategory?.value,                                             reviewed: product.sptCategory?.reviewed     },
   ];
 
   // Group pending suggestions by field for inline render
@@ -493,6 +535,9 @@ function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () =>
 
   return (
     <div>
+      <div className="mb-3 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-xs text-editorial-text/85">
+        This is the product content review surface. Yellow cards are draft suggestions that still need a human approve or reject decision before they become trusted store content.
+      </div>
       <div className="rounded border border-cream-border overflow-hidden bg-white">
         <div className="grid grid-cols-[160px_1fr_60px] gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border">
           {['Field', 'Value', 'Status'].map(h => (
@@ -556,7 +601,7 @@ function ContentTab({ product, onRefresh }: { product: Product; onRefresh: () =>
           {regen ? <Loader2 size={13} className="animate-spin" /> : <Wand2 size={13} />}
           {regen ? 'Running…' : 'Regenerate Content'}
         </button>
-        <button className="text-sm border border-cream-border text-editorial-text px-4 py-2 rounded hover:bg-cream-dark transition-colors">
+        <button onClick={onViewHistory} className="text-sm border border-cream-border text-editorial-text px-4 py-2 rounded hover:bg-cream-dark transition-colors">
           View Change History
         </button>
       </div>
@@ -642,6 +687,9 @@ function MetafieldsTab({ product, onRefresh }: { product: Product; onRefresh: ()
 
   return (
     <div>
+      <div className="mb-3 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-xs text-editorial-text/85">
+        This is the structured field layer for the product. Filled rows already exist on the product. Empty rows are expected fields from the registry that automation, PDP content, or AI flows may still need.
+      </div>
       <div className="rounded border border-cream-border overflow-hidden bg-white">
         <div className="grid grid-cols-[280px_1fr_60px] gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border">
           {['Field', 'Value', 'Status'].map(h => (
@@ -693,18 +741,47 @@ function StabilityBadge({ type }: { type: 'one-time' | 'periodic' }) {
 
 function ImagesTab({ product, onRefresh }: { product: Product; onRefresh: () => void }) {
   const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [ocringId, setOcringId] = useState<string | null>(null);
   const [bulkRunning, setBulkRunning] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [ocrResult, setOcrResult] = useState<{ imageId: string; imageUrl: string; data: ClinicalExtraction } | null>(null);
 
-  async function handleGenerate(imageId: string) {
+  async function handleGenerate(imageId: string, forceRegenerateAlt = false) {
     setGeneratingId(imageId);
     try {
       await wapi('/api/workflows/run', {
         method: 'POST',
-        body: JSON.stringify({ trigger: 'image_uploaded', productId: product.id }),
+        body: JSON.stringify({ trigger: 'image_uploaded', productId: product.id, imageId, forceRegenerateAlt }),
       });
+      setToast(forceRegenerateAlt ? 'Alt text regenerated.' : 'Alt text generated.');
       onRefresh();
+    } catch (e) {
+      setToast(`Image generation failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
     } finally { setGeneratingId(null); }
+  }
+
+  async function handleOcr(imageId: string, imageUrl: string) {
+    setOcringId(imageId);
+    try {
+      const result = await wapi<{ ok: true; data: ClinicalExtraction } | { ok: false; error: string }>('/api/ocr/clinical', {
+        method: 'POST',
+        body: JSON.stringify({
+          imageUrl,
+          productTitle: product.title.value,
+          vendor: product.vendor,
+        }),
+      });
+      if ('ok' in result && result.ok) {
+        setOcrResult({ imageId, imageUrl, data: result.data });
+        setToast('OCR extraction complete.');
+      } else {
+        setToast(`OCR failed: ${'error' in result ? result.error : 'Unknown error'}`);
+      }
+    } catch (e) {
+      setToast(`OCR failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
+    } finally {
+      setOcringId(null);
+    }
   }
 
   // Bulk: generate alt text for every image on the product that doesn't
@@ -742,6 +819,9 @@ function ImagesTab({ product, onRefresh }: { product: Product; onRefresh: () => 
 
   return (
     <div>
+      <div className="mb-3 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-xs text-editorial-text/85">
+        Use image actions for two different jobs: refresh alt text for customer-facing accessibility, or extract packaging claims and ingredients from the artwork using OCR.
+      </div>
       <div className="flex items-center gap-2 mb-3">
         <button
           onClick={handleBulkGenerate}
@@ -765,25 +845,85 @@ function ImagesTab({ product, onRefresh }: { product: Product; onRefresh: () => 
           <div className="p-3">
             <div className="flex items-start gap-2 mb-2">
               <StatusIcon status={img.altText?.value ? 'ok' : 'empty'} />
-              {img.altText?.value
-                ? <p className="text-xs text-navy leading-relaxed line-clamp-2">{img.altText.value}</p>
-                : <p className="text-xs text-editorial-muted/50 italic">No alt text</p>}
+              <div className="min-w-0">
+                {img.altText?.value
+                  ? <p className="text-xs text-navy leading-relaxed line-clamp-2">{img.altText.value}</p>
+                  : <p className="text-xs text-editorial-muted/50 italic">No alt text</p>}
+                {img.imageType && (
+                  <p className="mt-1 text-2xs text-editorial-muted/60 uppercase tracking-wider">{img.imageType}</p>
+                )}
+              </div>
             </div>
             {/* Regenerate always visible — not just when missing */}
             <div className="flex gap-1.5">
-              <button onClick={() => handleGenerate(img.id)} disabled={generatingId === img.id}
-                className="flex items-center gap-1 text-xs bg-rust text-white px-2.5 py-1 rounded hover:bg-rust-dark transition-colors disabled:opacity-60">
+              <button onClick={() => handleGenerate(img.id, Boolean(img.altText?.value))} disabled={generatingId === img.id || ocringId === img.id}
+                className="flex items-center gap-1 text-2xs bg-rust text-white px-2.5 py-1 rounded hover:bg-rust-dark transition-colors disabled:opacity-60">
                 {generatingId === img.id ? <Loader2 size={10} className="animate-spin" /> : <Wand2 size={10} />}
-                {generatingId === img.id ? 'Generating…' : img.altText?.value ? 'Regenerate' : 'Generate'}
+                {generatingId === img.id ? 'Generating…' : img.altText?.value ? 'Refresh alt text' : 'Generate alt text'}
               </button>
-              <button className="text-xs border border-cream-border text-editorial-muted px-2.5 py-1 rounded hover:bg-cream-dark transition-colors">
-                Flag OCR
+              <button
+                onClick={() => handleOcr(img.id, img.url)}
+                disabled={ocringId === img.id || generatingId === img.id}
+                className="text-2xs border border-cream-border text-editorial-muted px-2.5 py-1 rounded hover:bg-cream-dark transition-colors disabled:opacity-60"
+              >
+                {ocringId === img.id ? 'Extracting…' : 'Extract packaging text'}
               </button>
             </div>
           </div>
         </div>
       ))}
     </div>
+    {ocrResult && (
+      <OcrPreviewModal result={ocrResult} onClose={() => setOcrResult(null)} />
+    )}
+    </div>
+  );
+}
+
+function OcrPreviewModal({
+  result,
+  onClose,
+}: {
+  result: { imageId: string; imageUrl: string; data: ClinicalExtraction };
+  onClose: () => void;
+}) {
+  const rows: Array<{ label: string; value: string }> = [
+    { label: 'SPF', value: result.data.spf ?? '—' },
+    { label: 'PA', value: result.data.pa ?? '—' },
+    {
+      label: 'Active ingredients',
+      value: result.data.activeIngredients?.length
+        ? result.data.activeIngredients.map((item) => item.percent ? `${item.name} (${item.percent})` : item.name).join(', ')
+        : '—'
+    },
+    { label: 'Claims', value: result.data.claims?.length ? result.data.claims.join(', ') : '—' },
+    { label: 'Certifications', value: result.data.certifications?.length ? result.data.certifications.join(', ') : '—' },
+    { label: 'Warnings', value: result.data.warnings?.length ? result.data.warnings.join(', ') : '—' },
+  ];
+
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-white rounded border border-cream-border shadow-xl max-w-2xl w-full p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="editorial-heading text-base">OCR Preview</h3>
+          <button onClick={onClose} className="text-editorial-muted hover:text-navy"><XCircle size={16} /></button>
+        </div>
+        <div className="grid grid-cols-[120px_1fr] gap-x-4 gap-y-2 mb-4">
+          {rows.map((row) => (
+            <div key={row.label} className="contents">
+              <span className="text-2xs font-semibold uppercase tracking-wider text-editorial-muted">{row.label}</span>
+              <span className="text-sm text-navy break-words">{row.value}</span>
+            </div>
+          ))}
+        </div>
+        <label className="block text-2xs font-semibold uppercase tracking-wider text-editorial-muted mb-1">Raw text</label>
+        <textarea
+          readOnly
+          value={result.data.rawText ?? ''}
+          rows={8}
+          className="w-full text-xs font-mono border border-cream-border rounded px-3 py-2 bg-cream resize-none"
+        />
+      </div>
     </div>
   );
 }
@@ -816,6 +956,9 @@ function VariantsTab({ product, brand, onRefresh }: { product: Product; brand: s
 
   return (
     <div>
+      <div className="mb-3 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-xs text-editorial-text/85">
+        This tab is for lightweight variant cleanup. Use <span className="font-semibold">Fix Titles</span> when placeholder names like <span className="font-mono">Default Title</span> should be replaced with size or pack information derived from the product data.
+      </div>
       <div className="rounded border border-cream-border overflow-hidden bg-white">
         <div className="grid grid-cols-[1fr_1fr_80px_100px_80px] gap-3 px-4 py-2.5 bg-cream-dark border-b border-cream-border">
           {['Variant', 'Title', 'Price', 'Inventory', 'Status'].map(h => (
@@ -826,7 +969,9 @@ function VariantsTab({ product, brand, onRefresh }: { product: Product; brand: s
           {product.variants.map(v => (
             <div key={v.id} className="grid grid-cols-[1fr_1fr_80px_100px_80px] gap-3 px-4 py-3 items-center hover:bg-cream-dark/30 transition-colors">
               <span className="text-sm font-medium text-navy">{v.title}</span>
-              <span className="text-sm text-editorial-muted truncate">{v.title}</span>
+              <span className="text-sm text-editorial-muted truncate">
+                {v.title === 'Default Title' ? 'Placeholder variant title detected' : v.title}
+              </span>
               <span className="text-sm font-medium text-navy">{v.priceInr != null ? `₹${v.priceInr.toLocaleString('en-IN')}` : '—'}</span>
               <span className="text-sm text-editorial-text">{v.inventoryQuantity ?? '—'}</span>
               <span className={`text-xs font-medium px-2 py-1 rounded-full w-fit ${
@@ -954,6 +1099,9 @@ function CollectionsTab({ product, brand, onRefresh }: { product: Product; brand
 
   return (
     <div>
+      <div className="mb-3 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-xs text-editorial-text/85">
+        This tab manages collection membership only. It shows which collections already include this product and lets you manually add or remove it from existing store collections.
+      </div>
       <div className="flex items-center justify-between mb-3">
         <p className="text-sm text-editorial-muted">
           Collections this product belongs to
@@ -1327,6 +1475,9 @@ function ActivityTab({ product, brand, onRefresh }: { product: Product; brand: s
 
   return (
     <div>
+      <div className="mb-3 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-xs text-editorial-text/85">
+        Activity is the operational history for this product. Use it to see what automation changed, what was approved or rejected, and which applied changes can still be reverted safely.
+      </div>
       <div className="flex items-baseline justify-between mb-3">
         <p className="text-sm text-editorial-muted">
           {entries.length} event{entries.length !== 1 ? 's' : ''} on this product. Reverts are available for changes that were applied to Shopify and have a stored rollback snapshot.

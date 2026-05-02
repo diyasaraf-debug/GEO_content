@@ -22,6 +22,15 @@ import sys
 import time
 from pathlib import Path
 
+# Cron doesn't inherit the shell's env, so .env must be loaded explicitly or
+# jobs that depend on SHOPIFY_*/WP_*/API-key vars silently degrade (e.g. the
+# cross-link refresh hitting 'missing_brand_config' on every answer).
+try:
+    from dotenv import load_dotenv as _load_dotenv
+    _load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+except Exception:
+    pass
+
 os.environ.setdefault("SERPER_API_KEY", "9b3a1c445b4f3315c07933e20613ed716c8b1318")
 
 from pipeline.slot_sheet import classify_row, generate_slot_queries, configure_genai
@@ -30,9 +39,11 @@ from pipeline.step5_generate_answer.generate_english_answer import generate_answ
 from pipeline.step5_generate_answer.generate_faq_schema import generate_schema
 from pipeline.step5_generate_answer.generate_hinglish_answer import generate_hinglish_answer
 from pipeline.step6_evaluate_quality.evaluate_answer import eval_queries as run_eval_queries, eval_answers as run_eval_answers
+import pipeline.shared.languages_db as languages_db
+import pipeline.shared.multilang as multilang
 
 QUERY_EVAL_THRESHOLD = 9
-ANSWER_EVAL_THRESHOLD = 7
+ANSWER_EVAL_THRESHOLD = 8
 MAX_REGEN_ATTEMPTS = 2
 
 MODEL = "gemini-3.1-pro-preview"
@@ -47,11 +58,30 @@ CRON_MONTHLY_MAX_THREADS = int(os.environ.get("CRON_MONTHLY_MAX_THREADS", "200")
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Pipeline cron jobs.")
-    parser.add_argument("--job", required=True, choices=["scrape", "classify", "queries", "answers", "auto_approve", "hinglish", "publish", "all"])
+    parser.add_argument("--job", required=True, choices=["scrape", "classify", "queries", "answers", "auto_approve", "top_up_approvals", "hinglish", "publish", "blogs", "recover_eval_failed", "retry_failed_publishes", "refresh_cross_links", "purge_source_cache", "all"])
     parser.add_argument("--db-path", default="data/bpc_pipeline.db")
     parser.add_argument("--limit", type=int, default=20, help="Max rows to process per job.")
     parser.add_argument("--model", default=MODEL)
+    # Hard wall-clock cap. Prevents jobs from hanging indefinitely on Gemini
+    # retries or malformed-JSON eval loops (saw 5h26m hang on recover_eval_failed
+    # before this was added). Watchdog thread calls os._exit(124) when reached.
+    parser.add_argument("--max-runtime-min", type=int, default=90,
+                        help="Hard time cap in minutes. Process exits 124 when reached.")
     return parser.parse_args()
+
+
+def _arm_runtime_watchdog(minutes: int):
+    """Daemon thread that hard-exits the process after the deadline.
+    SIGALRM-free so it works with libraries that hijack signals."""
+    import threading
+    deadline_sec = minutes * 60
+    def _alarm():
+        time.sleep(deadline_sec)
+        sys.stderr.write(f"\n[watchdog] Max runtime {minutes} min exceeded — exiting 124.\n")
+        sys.stderr.flush()
+        os._exit(124)
+    t = threading.Thread(target=_alarm, daemon=True, name="cron-watchdog")
+    t.start()
 
 
 # ── Job 0: Scrape Reddit (checks last_scraped_at + interval) ──────────────
@@ -121,7 +151,16 @@ def job_scrape(conn, limit):
 
         result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(Path(__file__).resolve().parent))
         if result.returncode != 0:
-            print(f"FAILED")
+            stderr = (result.stderr or "").strip()
+            # Surface specific common failures visibly in the cron log.
+            if "REDDIT" in stderr.upper() and ("API" in stderr.upper() or "KEY" in stderr.upper() or "CLIENT" in stderr.upper()):
+                print(f"FAILED — Reddit API creds issue: {stderr[:300]}")
+            elif "ECONN" in stderr or "ETIMEDOUT" in stderr or "network" in stderr.lower():
+                print(f"FAILED — network: {stderr[:200]}")
+            elif "Cannot find module" in stderr or "node:" in stderr:
+                print(f"FAILED — Node module: {stderr[:200]}")
+            else:
+                print(f"FAILED (exit {result.returncode}): {stderr[:300] if stderr else '(no stderr)'}")
             continue
 
         try:
@@ -156,16 +195,15 @@ def job_classify(conn, limit, model):
     print(f"JOB: CLASSIFY (limit {limit})")
     print(f"{'='*50}")
 
-    # Find posts whose post_id doesn't appear in any source_row_json
-    # Order by upvotes DESC, then newest first
+    # Find posts whose post_id isn't already in research.reddit_post_id.
+    # Exact-match dedup (no substring collision risk); ordered by upvotes DESC, newest first.
     posts = conn.execute("""
         SELECT rp.post_id, rp.subreddit, rp.title, rp.description,
                rp.comments_json, rp.post_score, rp.post_created_utc
         FROM reddit_posts rp
         WHERE rp.title IS NOT NULL AND rp.title != ''
         AND NOT EXISTS (
-            SELECT 1 FROM research r
-            WHERE r.source_row_json LIKE '%"post_id": "' || rp.post_id || '"%'
+            SELECT 1 FROM research r WHERE r.reddit_post_id = rp.post_id
         )
         ORDER BY rp.post_score DESC, rp.post_created_utc DESC
         LIMIT ?
@@ -206,14 +244,32 @@ def job_classify(conn, limit, model):
                     """INSERT INTO research
                        (entity, sub_entity, intent_stage, intent_type,
                         exact_user_question, key_things_mentioned, user_expects,
-                        can_answer, status, source_row_json)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'classified', ?)""",
+                        can_answer, status, source_row_json, reddit_post_id)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'classified', ?, ?)""",
                     (s["entity"], s["sub_entity"], s["intent_stage"], s["intent_type"],
                      s["exact_user_question"], s["key_things_mentioned"], s["user_expects"],
-                     1 if s.get("can_answer") else 0, source_meta),
+                     1 if s.get("can_answer") else 0, source_meta, post["post_id"]),
                 )
-                classified += 1
+                new_research_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
                 conn.commit()
+
+                # Embedding-based dedup. If this exact_user_question is
+                # ≥0.95 cosine-similar to an earlier classified question,
+                # mark it as a duplicate, bump the original's hit count,
+                # and skip query generation. Falls back gracefully if the
+                # sentence-transformers model isn't installed yet.
+                try:
+                    from pipeline.step3_generate_queries.dedup_queries import check_and_dedup_or_store, ensure_dedup_schema
+                    ensure_dedup_schema(conn)
+                    dup = check_and_dedup_or_store(conn, new_research_id, s["exact_user_question"])
+                    if dup is not None:
+                        original_id, sim = dup
+                        print(f"-> DUPLICATE of #{original_id} (sim={sim:.3f}); skipping query gen")
+                        continue
+                except Exception as _e:
+                    print(f"  [dedup] skipped: {_e}")
+
+                classified += 1
                 print(f"-> {s['entity']}/{s['sub_entity'][:20]}")
             else:
                 print(f"-> no classification")
@@ -380,10 +436,18 @@ def job_answers(conn, limit, model):
         if not queries:
             continue
 
-        # Research sources
+        # Research sources. Hard-gate at MIN_SOURCES — skip answer generation
+        # if we can't assemble enough citations, rather than shipping a
+        # citation-free answer when Serper is down or the topic has no coverage.
         print(f"    Researching sources...", end=" ", flush=True)
         sources = research_row_sources(rd, max_sources=10, conn=conn)
         print(f"{len(sources)} sources")
+
+        MIN_SOURCES = 3
+        if len(sources) < MIN_SOURCES:
+            print(f"    SKIP: only {len(sources)} sources (< {MIN_SOURCES} required); "
+                  f"leaving queries in 'approved' for retry next run")
+            continue
 
         for qi, query_row in enumerate(queries):
             qd = dict(query_row)
@@ -393,6 +457,19 @@ def job_answers(conn, limit, model):
                 "brand": qd.get("brand", ""),
                 "modifiers": json.loads(qd.get("modifiers_json", "[]")),
             }
+
+            # Per-(query_id, brand) dupe guard. The outer research-level guard
+            # is brand-blind; without this we could regenerate an EN that
+            # already exists for this exact (query, brand). Skip 'eval_failed'
+            # so the recovery cron path can still retry those.
+            existing_en = conn.execute(
+                "SELECT id FROM answers WHERE query_id=? AND brand=? AND language='en' "
+                "AND review_status != 'eval_failed' LIMIT 1",
+                (qd["id"], qd.get("brand", "")),
+            ).fetchone()
+            if existing_en:
+                print(f"    [{qi+1}/{len(queries)}] {qd['en'][:50]}... SKIP (exists as #{existing_en[0]})")
+                continue
 
             print(f"    [{qi+1}/{len(queries)}] {qd['en'][:50]}...")
 
@@ -466,52 +543,74 @@ def job_answers(conn, limit, model):
                                 print(f"EN schema OK.", end=" ", flush=True)
                             except Exception as se:
                                 print(f"EN schema error: {se}")
-                            # Generate Hinglish answer
-                            try:
-                                english_answer = {
-                                    "title": answer_row["title"],
-                                    "answer": answer_row["answer_html"],
-                                    "seo_slug": answer_row.get("seo_slug", ""),
-                                    "related_articles": json.loads(answer_row.get("related_articles_json", "[]") or "[]"),
-                                }
-                                hi_result = generate_hinglish_answer(english_answer, answer_row.get("brand", ""), model=model)
-                                conn.execute(
-                                    """INSERT INTO answers
-                                       (research_id, query_id, language, canonical_answer_id, title,
-                                        seo_slug, answer_html, brand, generated_by_model,
-                                        review_status, related_articles_json)
-                                       VALUES (?, ?, 'hinglish', ?, ?, ?, ?, ?, ?, 'pending_review', ?)""",
-                                    (
-                                        rd["id"], qd["id"], answer_id,
-                                        hi_result.get("title", ""),
-                                        answer_row.get("seo_slug", ""),
-                                        hi_result.get("answer", ""),
-                                        answer_row.get("brand", ""),
-                                        model,
-                                        json.dumps(english_answer.get("related_articles", []), ensure_ascii=False),
-                                    ),
-                                )
-                                conn.commit()
-                                hi_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-                                print(f"Hinglish OK.", end=" ", flush=True)
-                                # Generate Hinglish schema
+                            # Generate translations for every enabled FAQ
+                            # language (other than en, which we already wrote
+                            # above). Driven by the `languages` table — flip
+                            # rows on/off via /api/languages.
+                            english_answer = {
+                                "title": answer_row["title"],
+                                "answer": answer_row["answer_html"],
+                                "seo_slug": answer_row.get("seo_slug", ""),
+                                "related_articles": json.loads(answer_row.get("related_articles_json", "[]") or "[]"),
+                            }
+                            for lang in languages_db.enabled_for(conn, "faq"):
+                                lang_code = lang["code"]
+                                if lang_code == "en":
+                                    continue
                                 try:
-                                    hi_jsonld = generate_schema(
-                                        question=hi_result.get("title", answer_row["title"]),
-                                        answer_text=hi_result.get("answer", ""),
-                                        language="hinglish",
-                                        entity_tags=entity_tags,
-                                    )
+                                    # Hinglish has a richer dedicated prompt;
+                                    # other languages use the generic
+                                    # locale_hint-driven translator.
+                                    if lang_code == "hinglish":
+                                        tr = generate_hinglish_answer(
+                                            english_answer,
+                                            answer_row.get("brand", ""),
+                                            model=model,
+                                        )
+                                    else:
+                                        tr = multilang.translate_answer(
+                                            english_answer,
+                                            lang,
+                                            brand=answer_row.get("brand", ""),
+                                            model=model,
+                                        )
                                     conn.execute(
-                                        "INSERT INTO schema_documents (answer_id, schema_type, language, jsonld) VALUES (?, 'FAQPage', 'hinglish', ?)",
-                                        (hi_id, hi_jsonld),
+                                        """INSERT INTO answers
+                                           (research_id, query_id, language, canonical_answer_id, title,
+                                            seo_slug, answer_html, brand, generated_by_model, author_name,
+                                            review_status, related_articles_json)
+                                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Dr. Saugata Dutta', 'pending_review', ?)""",
+                                        (
+                                            rd["id"], qd["id"], lang_code, answer_id,
+                                            tr.get("title", ""),
+                                            answer_row.get("seo_slug", ""),
+                                            tr.get("answer", ""),
+                                            answer_row.get("brand", ""),
+                                            model,
+                                            json.dumps(english_answer.get("related_articles", []), ensure_ascii=False),
+                                        ),
                                     )
                                     conn.commit()
-                                    print(f"Hinglish schema OK.")
-                                except Exception as hse:
-                                    print(f"Hinglish schema error: {hse}")
-                            except Exception as he:
-                                print(f"Hinglish error: {he}")
+                                    tr_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+                                    print(f"{lang['name']} OK.", end=" ", flush=True)
+                                    try:
+                                        tr_jsonld = generate_schema(
+                                            question=tr.get("title", answer_row["title"]),
+                                            answer_text=tr.get("answer", ""),
+                                            language=lang_code,
+                                            entity_tags=entity_tags,
+                                        )
+                                        conn.execute(
+                                            "INSERT INTO schema_documents (answer_id, schema_type, language, jsonld) VALUES (?, 'FAQPage', ?, ?)",
+                                            (tr_id, lang_code, tr_jsonld),
+                                        )
+                                        conn.commit()
+                                        print(f"{lang['name']} schema OK.", end=" ", flush=True)
+                                    except Exception as se:
+                                        print(f"{lang['name']} schema error: {se}", end=" ", flush=True)
+                                except Exception as te:
+                                    print(f"{lang['name']} error: {te}", end=" ", flush=True)
+                            print()  # newline after the per-language stream
                             break
                         else:
                             print(f"BELOW {ANSWER_EVAL_THRESHOLD}.")
@@ -521,32 +620,16 @@ def job_answers(conn, limit, model):
                                 conn.commit()
                                 print(f"      Regenerating...")
                             else:
-                                # Max attempts - publish anyway
-                                conn.execute("UPDATE answers SET review_status = 'pending_review' WHERE id = ?", (answer_id,))
+                                # Max attempts — mark as eval_failed and STOP.
+                                # No schema, no hinglish, no autopublish. The recovery
+                                # cron ("--job recover_eval_failed") retries these
+                                # with fresh generation.
+                                conn.execute(
+                                    "UPDATE answers SET review_status = 'eval_failed' WHERE id = ?",
+                                    (answer_id,),
+                                )
                                 conn.commit()
-                                total_answers += 1
-                                print(f"      Max attempts. Publishing at score {score}.")
-                                # Still generate EN schema even if below threshold
-                                try:
-                                    answer_row = dict(conn.execute("SELECT * FROM answers WHERE id = ?", (answer_id,)).fetchone())
-                                    entity_tags = [rd.get("entity", ""), rd.get("sub_entity", "")]
-                                    for thing in (rd.get("key_things_mentioned", "") or "").split(","):
-                                        thing = thing.strip()
-                                        if thing:
-                                            entity_tags.append(thing)
-                                    jsonld = generate_schema(
-                                        question=answer_row["title"],
-                                        answer_text=answer_row["answer_html"],
-                                        language="en",
-                                        entity_tags=entity_tags,
-                                    )
-                                    conn.execute(
-                                        "INSERT INTO schema_documents (answer_id, schema_type, language, jsonld) VALUES (?, 'FAQPage', 'en', ?)",
-                                        (answer_id, jsonld),
-                                    )
-                                    conn.commit()
-                                except Exception as se:
-                                    print(f"Schema error: {se}")
+                                print(f"      Max attempts at score {score}. Marked eval_failed — recovery cron will retry.")
                     except Exception as e:
                         # Eval failed - publish anyway
                         conn.execute("UPDATE answers SET review_status = 'pending_review' WHERE id = ?", (answer_id,))
@@ -630,6 +713,432 @@ def job_auto_approve(conn):
     return auto_approved
 
 
+# ── Job 4b: Top-up approvals to hit the daily publish cap ─────────────────
+
+def job_top_up_approvals(conn):
+    """If manual approvals today are below the daily cap, auto-approve the
+    top-scoring pending items to fill the gap. Each auto-approved item then
+    flows through publish (sequential, with PUBLISH_GAP_SECONDS throttle).
+
+    Runs at the cutoff time (default 16:00 IST). Configurable via
+    pipeline_config: blog_daily_publish_cap, answer_daily_publish_cap.
+    """
+    import time as _time
+    from pipeline.step7_publish.publish_to_shopify import PUBLISH_GAP_SECONDS
+    print(f"\n{'='*50}")
+    print(f"JOB: TOP-UP APPROVALS")
+    print(f"{'='*50}")
+
+    def _cap(key, default):
+        row = conn.execute("SELECT value FROM pipeline_config WHERE key = ?", (key,)).fetchone()
+        try:
+            return int(row[0]) if row else default
+        except (TypeError, ValueError):
+            return default
+
+    blog_cap = _cap("blog_daily_publish_cap", 3)
+    answer_cap = _cap("answer_daily_publish_cap", 20)
+    query_cap = _cap("query_daily_approval_cap", 200)
+
+    # ── Queries ── (approval only; no publish step — queries trigger downstream
+    # answer generation which is a separate pipeline, not a Shopify call)
+    approved_today_q = conn.execute(
+        "SELECT COUNT(*) FROM queries WHERE status = 'approved' "
+        "AND date(approved_at) = date('now','localtime')"
+    ).fetchone()[0]
+    gap = max(query_cap - approved_today_q, 0)
+    print(f"  Queries: {approved_today_q}/{query_cap} approved today. Gap = {gap}.")
+    if gap > 0:
+        pending = conn.execute(
+            "SELECT id FROM queries WHERE status = 'pending' "
+            "ORDER BY id ASC LIMIT ?",
+            (gap,),
+        ).fetchall()
+        for r in pending:
+            qid = r[0]
+            conn.execute(
+                "UPDATE queries SET status='approved', approval_source='auto', "
+                "approved_at=CURRENT_TIMESTAMP WHERE id = ?",
+                (qid,),
+            )
+            conn.commit()
+        print(f"    auto-approved {len(pending)} queries")
+        # Close the gap identified in the pipeline audit: cron-approved queries
+        # used to wait a day for the next `job_answers` manual trigger. Fire it
+        # inline so same-run queries turn into answers immediately. Uses the
+        # answer-gen cap to avoid overrunning the daily budget in one go.
+        try:
+            ans_gen_cap = _cap("answer_gen_limit", 20)
+            print(f"  → triggering answer generation (limit {ans_gen_cap}) for newly-approved queries")
+            job_answers(conn, ans_gen_cap, MODEL)
+        except Exception as e:
+            print(f"  inline answer gen failed: {e}")
+
+    # ── Blogs ──
+    approved_today_blog = conn.execute(
+        "SELECT COUNT(*) FROM blog_posts WHERE status IN ('approved','published') "
+        "AND date(approved_at) = date('now','localtime')"
+    ).fetchone()[0]
+    gap = max(blog_cap - approved_today_blog, 0)
+    print(f"  Blogs: {approved_today_blog}/{blog_cap} approved today. Gap = {gap}.")
+    if gap > 0:
+        pending = conn.execute(
+            "SELECT id FROM blog_posts WHERE status = 'pending_review' "
+            "ORDER BY COALESCE(eval_score, 0) DESC, id DESC LIMIT ?",
+            (gap,),
+        ).fetchall()
+        from blog.step3_publish.publish_to_shopify import publish_one_blog
+        for r in pending:
+            bid = r[0]
+            conn.execute(
+                "UPDATE blog_posts SET status='approved', approval_source='auto', "
+                "approved_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id = ?",
+                (bid,),
+            )
+            conn.commit()
+            try:
+                publish_one_blog(conn, bid)
+                print(f"    auto-approved + published blog {bid}")
+            except Exception as e:
+                print(f"    auto-approved blog {bid}, publish failed: {e}")
+            _time.sleep(PUBLISH_GAP_SECONDS)
+
+    # ── Answers ──
+    approved_today_ans = conn.execute(
+        "SELECT COUNT(*) FROM answers WHERE review_status IN ('approved','published') "
+        "AND date(approved_at) = date('now','localtime')"
+    ).fetchone()[0]
+    gap = max(answer_cap - approved_today_ans, 0)
+    print(f"  Answers: {approved_today_ans}/{answer_cap} approved today. Gap = {gap}.")
+    if gap > 0:
+        pending = conn.execute(
+            "SELECT a.id FROM answers a "
+            "LEFT JOIN schema_documents sd ON sd.answer_id = a.id "
+            "WHERE a.review_status = 'pending_review' "
+            "AND a.eval_score >= ? AND sd.id IS NOT NULL "
+            "ORDER BY a.eval_score DESC, a.id ASC LIMIT ?",
+            (ANSWER_EVAL_THRESHOLD, gap),
+        ).fetchall()
+        from pipeline.step7_publish.publish_to_shopify import publish_one_answer
+        for r in pending:
+            aid = r[0]
+            conn.execute(
+                "UPDATE answers SET review_status='approved', approval_source='auto', "
+                "approved_at=datetime('now'), updated_at=datetime('now') WHERE id = ?",
+                (aid,),
+            )
+            conn.commit()
+            try:
+                publish_one_answer(conn, aid)
+                print(f"    auto-approved + published answer {aid}")
+            except Exception as e:
+                print(f"    auto-approved answer {aid}, publish failed: {e}")
+            _time.sleep(PUBLISH_GAP_SECONDS)
+
+
+# ── Job: Recover eval_failed items by retrying generation ─────────────────
+
+def _generate_missing_translations(conn, answer_id: int, model: str) -> dict:
+    """For an existing EN answer, generate translations for every enabled
+    FAQ language that doesn't yet have one. Used when recover_eval_failed
+    promotes an answer to pending_review — its EN was generated but the
+    translation step never ran (because EN failed eval at the time).
+
+    Returns {added: N, skipped_existing: N}.
+    """
+    conn.row_factory = sqlite3.Row
+    answer_row = dict(conn.execute("SELECT * FROM answers WHERE id = ?", (answer_id,)).fetchone())
+    if (answer_row.get("language") or "") != "en":
+        return {"added": 0, "skipped_existing": 0, "skipped_reason": "not_english"}
+
+    rd = dict(conn.execute("SELECT * FROM research WHERE id = ?", (answer_row["research_id"],)).fetchone())
+    entity_tags = [rd.get("entity", ""), rd.get("sub_entity", "")]
+    for thing in (rd.get("key_things_mentioned", "") or "").split(","):
+        thing = thing.strip()
+        if thing:
+            entity_tags.append(thing)
+
+    english_answer = {
+        "title": answer_row["title"],
+        "answer": answer_row["answer_html"],
+        "seo_slug": answer_row.get("seo_slug", ""),
+        "related_articles": json.loads(answer_row.get("related_articles_json", "[]") or "[]"),
+    }
+
+    existing = {r[0] for r in conn.execute(
+        "SELECT language FROM answers WHERE canonical_answer_id = ?", (answer_id,)
+    ).fetchall()}
+
+    added = 0
+    for lang in languages_db.enabled_for(conn, "faq"):
+        lang_code = lang["code"]
+        if lang_code == "en":
+            continue
+        if lang_code in existing:
+            continue
+        try:
+            if lang_code == "hinglish":
+                tr = generate_hinglish_answer(english_answer, answer_row.get("brand", ""), model=model)
+            else:
+                tr = multilang.translate_answer(
+                    english_answer, lang, brand=answer_row.get("brand", ""), model=model,
+                )
+            conn.execute(
+                """INSERT INTO answers
+                   (research_id, query_id, language, canonical_answer_id, title,
+                    seo_slug, answer_html, brand, generated_by_model, author_name,
+                    review_status, related_articles_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Dr. Saugata Dutta', 'pending_review', ?)""",
+                (
+                    answer_row["research_id"], answer_row.get("query_id"), lang_code, answer_id,
+                    tr.get("title", ""),
+                    answer_row.get("seo_slug", ""),
+                    tr.get("answer", ""),
+                    answer_row.get("brand", ""),
+                    model,
+                    json.dumps(english_answer.get("related_articles", []), ensure_ascii=False),
+                ),
+            )
+            conn.commit()
+            tr_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            try:
+                tr_jsonld = generate_schema(
+                    question=tr.get("title", answer_row["title"]),
+                    answer_text=tr.get("answer", ""),
+                    language=lang_code,
+                    entity_tags=entity_tags,
+                )
+                conn.execute(
+                    "INSERT INTO schema_documents (answer_id, schema_type, language, jsonld) VALUES (?, 'FAQPage', ?, ?)",
+                    (tr_id, lang_code, tr_jsonld),
+                )
+                conn.commit()
+            except Exception as se:
+                print(f"      {lang['name']} schema error: {se}")
+            added += 1
+            print(f"      → {lang['name']} translated")
+        except Exception as e:
+            print(f"      {lang['name']} translation error: {e}")
+    return {"added": added, "skipped_existing": len(existing)}
+
+
+def job_recover_eval_failed(conn):
+    """Retry content with review_status/status = 'eval_failed'. Blog retry is
+    expensive (image + 3 translations), so we only try once. Answers are cheap
+    (eval only). After retry, items that still fail stay eval_failed for human
+    review. Auto-approve-after-retry is explicitly NOT done here — a passing
+    retry goes back to 'pending_review' so the normal approve flow applies.
+
+    NEW: when an answer recovers, also fill in any missing translations
+    (Hinglish + extra languages enabled in the languages table). Without
+    this step the answer would be stuck with only the EN body even though
+    every other answer in the catalogue has translations."""
+    print(f"\n{'='*50}")
+    print(f"JOB: RECOVER EVAL_FAILED")
+    print(f"{'='*50}")
+
+    # Answers: re-run eval only (no regeneration — content already exists).
+    ans_failed = conn.execute(
+        "SELECT id, research_id FROM answers WHERE review_status='eval_failed' ORDER BY id"
+    ).fetchall()
+    print(f"  Answers in eval_failed: {len(ans_failed)}")
+    recovered_ans = 0
+    for r in ans_failed:
+        aid, rid = r[0], r[1]
+        try:
+            ev_results = run_eval_answers(conn, rid)
+            this = next((e for e in ev_results if e.get("answer_id") == aid), None)
+            score = (this or {}).get("overall_score", 0)
+            conn.execute("UPDATE answers SET eval_score=? WHERE id=?", (score, aid))
+            if score >= ANSWER_EVAL_THRESHOLD:
+                conn.execute(
+                    "UPDATE answers SET review_status='pending_review' WHERE id=?", (aid,)
+                )
+                conn.commit()
+                recovered_ans += 1
+                print(f"    answer {aid}: recovered at score {score}")
+                # Fill in missing translations now that EN is approved-eligible.
+                try:
+                    tr_stats = _generate_missing_translations(conn, aid, MODEL)
+                    if tr_stats.get("added"):
+                        print(f"      added {tr_stats['added']} translation(s)")
+                except Exception as te:
+                    print(f"      translation step error: {te}")
+            else:
+                print(f"    answer {aid}: still failing at {score}")
+            conn.commit()
+        except Exception as e:
+            print(f"    answer {aid}: recover error: {e}")
+
+    # Blogs: full regeneration is expensive. Only the LLM quality eval is re-run
+    # against existing HTML; regeneration deferred to manual trigger.
+    blog_failed = conn.execute(
+        "SELECT id, title_cleaned FROM blog_posts WHERE status='eval_failed' ORDER BY id"
+    ).fetchall()
+    print(f"  Blogs in eval_failed: {len(blog_failed)}")
+    # Import lazily so this module still runs if blog deps shift.
+    try:
+        from blog.step1_generate_blog.generate_blog import eval_blog, BLOG_EVAL_THRESHOLD, MODEL as BLOG_MODEL
+    except Exception:
+        eval_blog = None
+    recovered_blogs = 0
+    if eval_blog:
+        for r in blog_failed:
+            bid, title = r[0], r[1]
+            row = conn.execute(
+                "SELECT blog_html_en FROM blog_posts WHERE id=?", (bid,)
+            ).fetchone()
+            if not row or not row[0]:
+                continue
+            try:
+                ev = eval_blog(row[0], title, BLOG_MODEL)
+                score = ev.get("overall_score", 0)
+                if score >= BLOG_EVAL_THRESHOLD:
+                    conn.execute(
+                        "UPDATE blog_posts SET status='pending_review', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                        (bid,),
+                    )
+                    conn.commit()
+                    recovered_blogs += 1
+                    print(f"    blog {bid}: recovered at score {score}")
+                else:
+                    print(f"    blog {bid}: still failing at {score}")
+            except Exception as e:
+                print(f"    blog {bid}: recover error: {e}")
+
+    print(f"  Recovered: {recovered_ans} answers, {recovered_blogs} blogs")
+
+
+# ── Job: Retry stranded publishes (approved but no published_url) ─────────
+
+def job_retry_failed_publishes(conn):
+    """Finds items that were approved but never acquired a published_url
+    (Shopify/WP was down at approval time). Only retries items approved
+    > 10 min ago so we don't race autopublish-on-approve.
+
+    Runs every 3 hours via cron. Caps retries at 50/item-type/run to avoid
+    runaway loops if there's a systemic publish failure.
+    """
+    import time as _time
+    from pipeline.step7_publish.publish_to_shopify import PUBLISH_GAP_SECONDS
+    print(f"\n{'='*50}")
+    print(f"JOB: RETRY FAILED PUBLISHES")
+    print(f"{'='*50}")
+
+    # Answers
+    ans_stranded = conn.execute(
+        "SELECT id FROM answers WHERE review_status='approved' "
+        "AND (published_url IS NULL OR published_url='') "
+        "AND datetime(approved_at) < datetime('now','-10 minutes') "
+        "ORDER BY approved_at ASC LIMIT 50"
+    ).fetchall()
+    print(f"  Stranded answers: {len(ans_stranded)}")
+    if ans_stranded:
+        from pipeline.step7_publish.publish_to_shopify import publish_one_answer
+        for r in ans_stranded:
+            aid = r[0]
+            try:
+                publish_one_answer(conn, aid)
+                print(f"    retry-published answer {aid}")
+            except Exception as e:
+                print(f"    answer {aid} still failing: {str(e)[:120]}")
+            _time.sleep(PUBLISH_GAP_SECONDS)
+
+    # Blogs
+    blog_stranded = conn.execute(
+        "SELECT id FROM blog_posts WHERE status='approved' "
+        "AND (published_url IS NULL OR published_url='') "
+        "AND datetime(approved_at) < datetime('now','-10 minutes') "
+        "ORDER BY approved_at ASC LIMIT 50"
+    ).fetchall()
+    print(f"  Stranded blogs: {len(blog_stranded)}")
+    if blog_stranded:
+        from blog.step3_publish.publish_to_shopify import publish_one_blog
+        for r in blog_stranded:
+            bid = r[0]
+            try:
+                publish_one_blog(conn, bid)
+                print(f"    retry-published blog {bid}")
+            except Exception as e:
+                print(f"    blog {bid} still failing: {str(e)[:120]}")
+            _time.sleep(PUBLISH_GAP_SECONDS)
+
+
+# ── Job: Refresh cross-language alternate links ───────────────────────────
+
+def job_refresh_cross_links(conn):
+    """For every published FAQ answer that has (or should have) an alternate-
+    language sibling link in its body, compare live Shopify body vs what we'd
+    generate from current DB state. Re-PUT when divergent.
+
+    Handles three drift scenarios:
+      1. Sibling was published AFTER this answer → link wasn't there at publish
+         time; this pass adds it.
+      2. Canonical sibling was deleted/renamed → stale URL in body; this pass
+         replaces it with the current URL (or drops the link if no sibling).
+      3. Sibling's slug changed → similar stale URL fix.
+
+    Mamaearth (WP) is skipped here — the WP publisher has its own path that
+    can be extended similarly when we need it.
+    """
+    print(f"\n{'='*50}")
+    print(f"JOB: REFRESH CROSS-LANGUAGE LINKS")
+    print(f"{'='*50}")
+    from pipeline.step7_publish.publish_to_shopify import refresh_cross_links, MAMAEARTH_NOT_ON_SHOPIFY
+
+    rows = conn.execute(
+        "SELECT id, brand FROM answers "
+        "WHERE review_status = 'published' "
+        "AND published_url IS NOT NULL AND published_url != '' "
+        "ORDER BY id"
+    ).fetchall()
+    print(f"  Scanning {len(rows)} published answers")
+
+    updated = skipped_in_sync = skipped_other = 0
+    for r in rows:
+        if r["brand"] in MAMAEARTH_NOT_ON_SHOPIFY:
+            skipped_other += 1
+            continue
+        try:
+            res = refresh_cross_links(conn, r["id"])
+        except Exception as e:
+            skipped_other += 1
+            print(f"    answer {r['id']}: error {str(e)[:120]}")
+            continue
+        if res.get("updated"):
+            updated += 1
+            print(f"    answer {r['id']}: REFRESHED ({res.get('reason')})")
+        elif res.get("reason") == "already_in_sync":
+            skipped_in_sync += 1
+        else:
+            skipped_other += 1
+            print(f"    answer {r['id']}: skipped ({res.get('reason')})")
+    print(f"  updated={updated}  in_sync={skipped_in_sync}  skipped_other={skipped_other}")
+
+
+# ── Job: Generate blogs from Blog.csv (cron wrapper) ──────────────────────
+
+def job_blogs(conn, limit):
+    """Run the blog generator on top-frequency Blog.csv rows. Thin wrapper
+    around blog/generate_blog.py's main() so the cron path is unified.
+
+    Streams the child's stdout/stderr live to our own stdout — `capture_output=True`
+    buffers everything until the child exits, which hides progress for the
+    full 5-15 minutes per blog and makes a stuck run indistinguishable from
+    a healthy one. Inheriting stdout fixes that."""
+    print(f"\n{'='*50}")
+    print(f"JOB: GENERATE BLOGS (limit {limit})")
+    print(f"{'='*50}", flush=True)
+    import subprocess
+    res = subprocess.run(
+        [sys.executable, "-m", "blog.step1_generate_blog.generate_blog", "--limit", str(limit)],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        # No capture_output — child writes to our stdout/stderr in real time.
+    )
+    if res.returncode != 0:
+        print(f"  blog generation exited {res.returncode}")
+
+
 # ── Job 5: Generate Hinglish answers + schema for both EN and Hinglish ────
 
 def job_hinglish(conn, limit, model):
@@ -674,9 +1183,9 @@ def job_hinglish(conn, limit, model):
             conn.execute(
                 """INSERT INTO answers
                    (research_id, query_id, language, canonical_answer_id, title,
-                    seo_slug, answer_html, brand, generated_by_model,
+                    seo_slug, answer_html, brand, generated_by_model, author_name,
                     review_status, related_articles_json)
-                   VALUES (?, ?, 'hinglish', ?, ?, ?, ?, ?, ?, 'pending_review', ?)""",
+                   VALUES (?, ?, 'hinglish', ?, ?, ?, ?, ?, ?, 'Dr. Saugata Dutta', 'pending_review', ?)""",
                 (
                     en["research_id"], en.get("query_id"), en["id"],
                     hi_result.get("title", ""),
@@ -752,11 +1261,11 @@ def job_hinglish(conn, limit, model):
 # ── Job 6: Auto-approve + publish with 10-min gap ─────────────────────────
 
 def job_publish(conn, limit):
-    """Auto-approve answers with eval_score >= threshold, then publish to Shopify."""
+    """Auto-approve answers with eval_score >= threshold, then publish to Shopify
+    (FAQ blog) or WordPress (Mamaearth). Delegates to publish_one_answer so brand
+    routing, FAQ-blog-handle, lang-tag, and SEO meta stay in one place."""
     from pipeline.step7_publish.publish_to_shopify import (
-        fetch_approved_answers, get_brand_config, publish_article,
-        update_published_answer, maybe_append_alternate_link, markdown_to_html,
-        PUBLISH_GAP_SECONDS, MAMAEARTH_NOT_ON_SHOPIFY,
+        fetch_approved_answers, publish_one_answer, PUBLISH_GAP_SECONDS,
     )
 
     print(f"\n{'='*50}")
@@ -788,36 +1297,12 @@ def job_publish(conn, limit):
 
     for i, answer in enumerate(answers):
         brand = answer["brand"] or ""
-
-        if brand in MAMAEARTH_NOT_ON_SHOPIFY:
-            print(f"  Skipping #{answer['id']} (Mamaearth): not on Shopify")
-            continue
-
-        config = get_brand_config(brand, conn)
-        if not config["domain"] or not config["token"] or not config["blog_id"]:
-            print(f"  Skipping #{answer['id']} ({brand}): no Shopify config")
-            continue
-
-        body_html = answer["answer_html"] or markdown_to_html(answer.get("answer_markdown", "") or "")
-        body_html = maybe_append_alternate_link(conn, answer, body_html)
-
         try:
-            article = publish_article(
-                store_domain=config["domain"],
-                token=config["token"],
-                blog_id=config["blog_id"],
-                title=answer["title"],
-                body_html=body_html,
-                handle=answer["seo_slug"] or "",
-                schema_jsonld=answer["schema_jsonld"] or "",
-                author_name=answer["author_name"] or "",
-            )
-            update_published_answer(conn, answer["id"], article)
-            print(f"  Published [{brand}] #{answer['id']} -> {article.get('onlineStoreUrl', '')}")
+            result = publish_one_answer(conn, answer["id"])
+            print(f"  Published [{brand}] #{answer['id']} -> {result.get('url', '')}")
             published_count += 1
 
             if i < len(answers) - 1:
-                print(f"  Waiting {PUBLISH_GAP_SECONDS // 60} min...")
                 time.sleep(PUBLISH_GAP_SECONDS)
 
         except Exception as e:
@@ -844,6 +1329,7 @@ def _get_config_limit(conn, key, cli_limit, default=20):
 
 def main():
     args = parse_args()
+    _arm_runtime_watchdog(args.max_runtime_min)
     configure_genai()
 
     conn = sqlite3.connect(args.db_path)
@@ -864,6 +1350,16 @@ def main():
     if args.job in ("auto_approve", "all"):
         job_auto_approve(conn)
 
+    if args.job in ("top_up_approvals", "all"):
+        job_top_up_approvals(conn)
+
+    if args.job in ("purge_source_cache", "all"):
+        deleted = conn.execute(
+            "DELETE FROM source_cache WHERE cached_at < datetime('now', '-90 days')"
+        ).rowcount
+        conn.commit()
+        print(f"\nJOB: PURGE SOURCE CACHE — deleted {deleted} expired rows")
+
     if args.job in ("answers", "all"):
         limit = _get_config_limit(conn, "answer_gen_limit", args.limit)
         job_answers(conn, limit, args.model)
@@ -875,6 +1371,19 @@ def main():
     if args.job in ("publish", "all"):
         limit = _get_config_limit(conn, "publish_limit", args.limit)
         job_publish(conn, limit)
+
+    if args.job in ("blogs", "all"):
+        limit = _get_config_limit(conn, "blog_gen_limit", args.limit)
+        job_blogs(conn, limit)
+
+    if args.job in ("recover_eval_failed", "all"):
+        job_recover_eval_failed(conn)
+
+    if args.job in ("retry_failed_publishes", "all"):
+        job_retry_failed_publishes(conn)
+
+    if args.job in ("refresh_cross_links", "all"):
+        job_refresh_cross_links(conn)
 
     conn.close()
     print("\nDone.")

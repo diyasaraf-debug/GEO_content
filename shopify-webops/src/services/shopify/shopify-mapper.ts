@@ -99,6 +99,7 @@ function mapVariants(product: ShopifyProductNode): Variant[] {
     barcode: variant.barcode ?? undefined,
     priceInr: variant.price ? Number(variant.price) : undefined,
     inventoryQuantity: variant.inventoryQuantity ?? undefined,
+    inventoryItemId: variant.inventoryItem?.id,
     weightGrams:
       variant.inventoryItem?.measurement?.weight?.value != null
         ? createManagedValue(

@@ -7,6 +7,7 @@ import {
 } from '../../lib/api';
 import type { ToastMessage } from '../../types';
 import Toast from '../shared/Toast';
+import ApprovalProgressBar from '../shared/ApprovalProgressBar';
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—';
@@ -94,6 +95,8 @@ export default function RawDataTab() {
           </div>
         </div>
       </div>
+
+      {activeTable === 'queries' && <ApprovalProgressBar kind="query" />}
 
       <div className="flex gap-0 mb-4 border-b border-cream-border">
         {(['research', 'queries', 'sources'] as const).map((tab) => (
@@ -417,7 +420,25 @@ function SourcesTable({ rows }: { rows: any[] }) {
                 <TD><span className="px-2 py-1">{row.source_type || '—'}</span></TD>
                 <TD><span className="px-2 py-1 font-medium text-navy">{row.title || '—'}</span></TD>
                 <TD>
-                  {row.url ? <a href={row.url} target="_blank" rel="noopener noreferrer" className="px-2 py-1 text-blue-600 hover:underline block truncate">{row.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 35)}...</a> : <span className="px-2 py-1">—</span>}
+                  {row.url ? (
+                    // Backend computes display_as_link via source_filters.should_link:
+                    // brand_page from a non-own brand renders as plain text so we
+                    // don't editorially endorse competitor sites.
+                    row.display_as_link === false ? (
+                      <span
+                        className="px-2 py-1 text-editorial-muted block truncate"
+                        title={`${row.url}\n\nNot linked: ${row.source_type === 'brand_page' ? 'competitor brand page' : 'denylisted host'}`}
+                      >
+                        {row.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 35)}...
+                      </span>
+                    ) : (
+                      <a href={row.url} target="_blank" rel="noopener noreferrer" className="px-2 py-1 text-blue-600 hover:underline block truncate">
+                        {row.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 35)}...
+                      </a>
+                    )
+                  ) : (
+                    <span className="px-2 py-1">—</span>
+                  )}
                 </TD>
                 <TD><span className="px-2 py-1 text-editorial-muted">{row.exact_user_question ? row.exact_user_question.slice(0, 60) + '...' : '—'}</span></TD>
                 <TD>

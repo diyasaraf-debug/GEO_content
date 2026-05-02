@@ -1,5 +1,6 @@
 import { inspectAppDependencies } from "../shopify/app-dependencies.ts";
 import {
+  buildDisplacedHistoryEntries,
   filterQueuedSuggestions,
   groupApprovals,
   toQueuedSuggestion,
@@ -102,22 +103,29 @@ export async function buildRuntimeSnapshot(
   };
 }
 
-export async function runWorkflowForProduct(trigger: WorkflowTrigger, productId: string) {
+export async function runWorkflowForProduct(
+  trigger: WorkflowTrigger,
+  productId: string,
+  options?: { imageId?: string; forceRegenerateAlt?: boolean }
+) {
   const state = loadState();
   const product = findProduct(state, productId);
-  const result = await runWorkflow(trigger, product);
+  const result = await runWorkflow(trigger, product, undefined, options);
   const updatedProduct = applySafeChanges(product, result);
 
   const queuedSuggestions = result.changes
     .filter((change) => change.reviewRequirement !== "auto_apply")
     .map((change) => toQueuedSuggestion(change, result.workflowKey));
 
+  const upsert1 = upsertQueuedSuggestions(state.approvalQueue, queuedSuggestions);
+  const history1 = buildDisplacedHistoryEntries(upsert1.displaced, "workflow");
   const nextState = saveState({
     ...state,
     products: state.products.map((candidate) =>
       candidate.id === updatedProduct.id ? updatedProduct : candidate
     ),
-    approvalQueue: upsertQueuedSuggestions(state.approvalQueue, queuedSuggestions),
+    approvalQueue: upsert1.next,
+    auditLog: [...history1, ...state.auditLog],
     workflowRuns: [
       createWorkflowRunRecord({
         trigger,
@@ -135,17 +143,24 @@ export async function runWorkflowForProduct(trigger: WorkflowTrigger, productId:
   };
 }
 
-export async function queueWorkflowSuggestions(trigger: WorkflowTrigger, productId: string) {
+export async function queueWorkflowSuggestions(
+  trigger: WorkflowTrigger,
+  productId: string,
+  options?: { imageId?: string; forceRegenerateAlt?: boolean }
+) {
   const state = loadState();
   const product = findProduct(state, productId);
-  const result = await runWorkflow(trigger, product);
+  const result = await runWorkflow(trigger, product, undefined, options);
   const queuedSuggestions = result.changes
     .filter((change) => change.reviewRequirement !== "auto_apply")
     .map((change) => toQueuedSuggestion(change, result.workflowKey));
 
+  const upsert2 = upsertQueuedSuggestions(state.approvalQueue, queuedSuggestions);
+  const history2 = buildDisplacedHistoryEntries(upsert2.displaced, "workflow");
   const nextState = saveState({
     ...state,
-    approvalQueue: upsertQueuedSuggestions(state.approvalQueue, queuedSuggestions),
+    approvalQueue: upsert2.next,
+    auditLog: [...history2, ...state.auditLog],
     workflowRuns: [
       createWorkflowRunRecord({
         trigger,
@@ -359,6 +374,7 @@ export function listAuditLog(filters?: {
   action?: string;
   entityId?: string;
   entityType?: string;
+  field?: string;
   status?: string;
   shopifyApplied?: boolean;
   limit?: number;
@@ -370,6 +386,7 @@ export function listAuditLog(filters?: {
   if (filters?.action) entries = entries.filter((e) => e.action === filters.action);
   if (filters?.entityId) entries = entries.filter((e) => e.entityId === filters.entityId);
   if (filters?.entityType) entries = entries.filter((e) => e.entityType === filters.entityType);
+  if (filters?.field) entries = entries.filter((e) => e.field === filters.field);
   if (filters?.status) entries = entries.filter((e) => e.status === filters.status);
   if (filters?.shopifyApplied !== undefined)
     entries = entries.filter((e) => e.shopifyApplied === filters.shopifyApplied);

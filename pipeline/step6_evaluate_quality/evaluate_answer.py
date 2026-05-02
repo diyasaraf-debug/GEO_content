@@ -21,7 +21,7 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import google.generativeai as genai
 from google.oauth2 import service_account as sa
@@ -172,6 +172,52 @@ Return JSON:
 """
 
 
+# ── Robust JSON parse ──────────────────────────────────────────────────────
+# Gemini-as-judge sometimes returns malformed JSON (truncated, embedded
+# markdown, list-vs-object swap, trailing prose). The cron logs showed
+# hundreds of "Expecting ',' delimiter" + "list indices must be integers
+# not str" errors — each one previously aborted an eval. This helper:
+#   1. Strips ```json fences
+#   2. Tries direct parse
+#   3. On failure, extracts the largest balanced {...} or [...] substring
+#   4. Coerces single-element lists to their first object (common Gemini bug)
+# Returns None on permanent failure; callers treat None as "eval unavailable".
+
+def _safe_parse_eval_json(text: str) -> Any:
+    if not text:
+        return None
+    s = text.strip()
+    if s.startswith("```"):
+        s = s.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        return json.loads(s)
+    except json.JSONDecodeError:
+        pass
+    # Try to extract the largest balanced object or array.
+    for opener, closer in (("{", "}"), ("[", "]")):
+        start = s.find(opener)
+        end = s.rfind(closer)
+        if start >= 0 and end > start:
+            candidate = s[start:end + 1]
+            try:
+                return json.loads(candidate)
+            except json.JSONDecodeError:
+                continue
+    return None
+
+
+def _coerce_eval_object(parsed: Any) -> Optional[Dict[str, Any]]:
+    """Gemini occasionally wraps the eval object in a single-element list.
+    Unwrap it; reject empty / non-dict shapes."""
+    if isinstance(parsed, list):
+        if len(parsed) == 0:
+            return None
+        parsed = parsed[0]
+    if not isinstance(parsed, dict):
+        return None
+    return parsed
+
+
 # ── Evaluate Queries ───────────────────────────────────────────────────────
 
 def eval_queries(conn: sqlite3.Connection, research_id: int) -> Dict[str, Any]:
@@ -198,11 +244,17 @@ def eval_queries(conn: sqlite3.Connection, research_id: int) -> Dict[str, Any]:
             response_mime_type="application/json",
         ),
     )
-    text = (response.text or "").strip()
-    if text.startswith("```"):
-        text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-
-    result = json.loads(text)
+    parsed = _safe_parse_eval_json(response.text or "")
+    result = _coerce_eval_object(parsed)
+    if result is None:
+        # Eval instrument failed — return a structured "unknown" result so
+        # the caller can record the failure without crashing the pipeline.
+        # Score 0 keeps content out of auto-publish; review_status decides next step.
+        result = {
+            "overall_score": 0,
+            "eval_error": "malformed_eval_response",
+            "raw_text": (response.text or "")[:200],
+        }
     result["research_id"] = research_id
     result["research_question"] = research["exact_user_question"]
     result["query_count"] = len(queries)
@@ -211,8 +263,78 @@ def eval_queries(conn: sqlite3.Connection, research_id: int) -> Dict[str, Any]:
 
 # ── Evaluate Answers ───────────────────────────────────────────────────────
 
+def _score_one(research: Dict[str, Any], answer: Dict[str, Any], retries: int = 2) -> Dict[str, Any]:
+    """Run the eval prompt once for a single (research, answer) pair.
+    Retries on transient errors (504, malformed JSON) up to `retries`
+    times with linear backoff. Returns the result dict — always shaped
+    with overall_score; sets eval_error on permanent failure."""
+    payload = json.dumps({
+        "research": research,
+        "answer": {
+            "title": answer["title"],
+            "brand": answer["brand"],
+            "seo_slug": answer["seo_slug"],
+            "answer_html": answer["answer_html"],
+            "verification": json.loads(answer.get("verification_json", "{}") or "{}"),
+        },
+    }, ensure_ascii=False, indent=2, default=str)
+
+    last_err = None
+    for attempt in range(retries + 1):
+        try:
+            m = genai.GenerativeModel(GEMINI_MODEL, system_instruction=ANSWER_EVAL_PROMPT)
+            response = m.generate_content(
+                payload,
+                generation_config=genai.GenerationConfig(
+                    temperature=0.1,
+                    response_mime_type="application/json",
+                ),
+            )
+            parsed = _safe_parse_eval_json(response.text or "")
+            result = _coerce_eval_object(parsed)
+            if result is None:
+                last_err = "malformed_eval_response"
+                continue
+            return result
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {str(e)[:200]}"
+            # Gentle backoff between retries (1s, 2s)
+            import time as _time
+            _time.sleep(attempt + 1)
+    return {
+        "overall_score": 0,
+        "eval_error": last_err or "unknown",
+    }
+
+
+def eval_one_answer(conn: sqlite3.Connection, answer_id: int) -> Dict[str, Any]:
+    """Evaluate a SINGLE answer row by id. Returns the eval result dict
+    (with overall_score, dimension scores, issues, etc.).
+
+    Use this for targeted recovery / regeneration flows where only one
+    answer's score matters — avoids the wasted 3-4× Gemini calls of the
+    cluster-wide `eval_answers(research_id)` method.
+    """
+    conn.row_factory = sqlite3.Row
+    answer = conn.execute("SELECT * FROM answers WHERE id = ?", (answer_id,)).fetchone()
+    if not answer:
+        return {"overall_score": 0, "eval_error": "answer_not_found"}
+    answer = dict(answer)
+    research = conn.execute("SELECT * FROM research WHERE id = ?", (answer["research_id"],)).fetchone()
+    if not research:
+        return {"overall_score": 0, "eval_error": "research_not_found"}
+    research = dict(research)
+    result = _score_one(research, answer)
+    result["answer_id"] = answer_id
+    result["answer_title"] = answer["title"]
+    result["brand"] = answer["brand"]
+    return result
+
+
 def eval_answers(conn: sqlite3.Connection, research_id: int) -> List[Dict[str, Any]]:
-    """Evaluate all answers for a research row."""
+    """Evaluate all answers for a research row (the cluster — EN +
+    every translation). Use eval_one_answer when you only need a
+    single row's score."""
     conn.row_factory = sqlite3.Row
     research = dict(conn.execute("SELECT * FROM research WHERE id = ?", (research_id,)).fetchone())
     answers = [dict(a) for a in conn.execute(
@@ -221,35 +343,11 @@ def eval_answers(conn: sqlite3.Connection, research_id: int) -> List[Dict[str, A
 
     results = []
     for answer in answers:
-        payload = json.dumps({
-            "research": research,
-            "answer": {
-                "title": answer["title"],
-                "brand": answer["brand"],
-                "seo_slug": answer["seo_slug"],
-                "answer_html": answer["answer_html"],
-                "verification": json.loads(answer.get("verification_json", "{}") or "{}"),
-            },
-        }, ensure_ascii=False, indent=2, default=str)
-
-        m = genai.GenerativeModel(GEMINI_MODEL, system_instruction=ANSWER_EVAL_PROMPT)
-        response = m.generate_content(
-            payload,
-            generation_config=genai.GenerationConfig(
-                temperature=0.1,
-                response_mime_type="application/json",
-            ),
-        )
-        text = (response.text or "").strip()
-        if text.startswith("```"):
-            text = text.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-
-        result = json.loads(text)
+        result = _score_one(research, answer)
         result["answer_id"] = answer["id"]
         result["answer_title"] = answer["title"]
         result["brand"] = answer["brand"]
         results.append(result)
-
     return results
 
 

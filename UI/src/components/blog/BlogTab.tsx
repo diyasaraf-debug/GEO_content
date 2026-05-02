@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, ArrowLeft, RefreshCw, Save, Se
 import { fetchBlogPosts, fetchBlogPost, approveBlogPost, rejectBlogPost, updateBlogPost, syncBlogTranslations, publishBlog, publishBlogsBulk } from '../../lib/api';
 import type { ToastMessage } from '../../types';
 import Toast from '../shared/Toast';
+import ApprovalProgressBar from '../shared/ApprovalProgressBar';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
@@ -10,6 +11,16 @@ function formatDate(iso: string | null): string {
   if (!iso) return '-';
   const d = new Date(iso);
   return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+}
+
+function formatApprovedAt(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const today = new Date();
+  const isToday = d.toDateString() === today.toDateString();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (isToday) return time;
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${time}`;
 }
 
 const statusColors: Record<string, string> = {
@@ -212,9 +223,20 @@ function TopicsView({ addToast, onSelectBlog }: {
   const handleStatusChange = async (id: number, s: string) => {
     if (s === 'rejected' && !window.confirm('Reject this blog?')) return;
     try {
-      if (s === 'approved') await approveBlogPost(id);
-      else if (s === 'rejected') await rejectBlogPost(id);
-      setBlogs((prev) => prev.map((b) => b.id === id ? { ...b, status: s } : b));
+      if (s === 'approved') {
+        const r: any = await approveBlogPost(id);
+        setBlogs((prev) => prev.map((b) => b.id === id ? {
+          ...b,
+          status: s,
+          approval_source: r?.approval_source || 'manual',
+          _publishing: r?.publish_triggered ? true : b._publishing,
+        } : b));
+        if (r?.already_approved) addToast('success', 'Already approved — no change.');
+        else if (r?.publish_triggered) addToast('success', 'Approved. Publishing in background…');
+      } else if (s === 'rejected') {
+        await rejectBlogPost(id);
+        setBlogs((prev) => prev.map((b) => b.id === id ? { ...b, status: s } : b));
+      }
     } catch (e: any) { addToast('error', e.message); }
   };
 
@@ -280,6 +302,7 @@ function TopicsView({ addToast, onSelectBlog }: {
           </button>
         )}
       </div>
+      <ApprovalProgressBar kind="blog" />
       <div className="flex items-center gap-3 mb-4">
         <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="text-xs px-2.5 py-1.5 border border-cream-border rounded bg-cream">
           <option value="">All statuses</option>
@@ -372,16 +395,26 @@ function TopicsView({ addToast, onSelectBlog }: {
                         </div>
                       ) : (
                         <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                          <select
-                            value={b.status || 'pending_review'}
-                            onChange={(e) => handleStatusChange(b.id, e.target.value)}
-                            className={`text-2xs px-1.5 py-0.5 rounded border border-cream-border cursor-pointer focus:outline-none ${statusColors[b.status] || 'bg-gray-100'}`}
-                          >
-                            <option value="pending_review">pending review</option>
-                            <option value="approved">approved</option>
-                            <option value="rejected">rejected</option>
-                          </select>
-                          {b.status === 'approved' && !b.published_url && (
+                          {b.status === 'approved' ? (
+                            <span
+                              className={`text-2xs px-1.5 py-0.5 rounded border border-cream-border ${statusColors.approved}`}
+                              title={b.approved_at ? `Approved ${b.approved_at}` : undefined}
+                            >
+                              approved{b.approval_source ? ` (${b.approval_source})` : ''}
+                              {b.approved_at ? <span className="ml-1 opacity-60">· {formatApprovedAt(b.approved_at)}</span> : null}
+                            </span>
+                          ) : (
+                            <select
+                              value={b.status || 'pending_review'}
+                              onChange={(e) => handleStatusChange(b.id, e.target.value)}
+                              className={`text-2xs px-1.5 py-0.5 rounded border border-cream-border cursor-pointer focus:outline-none ${statusColors[b.status] || 'bg-gray-100'}`}
+                            >
+                              <option value="pending_review">pending review</option>
+                              <option value="approved">approved</option>
+                              <option value="rejected">rejected</option>
+                            </select>
+                          )}
+                          {b.status === 'approved' && !b.published_url && !b._publishing && (
                             <button
                               onClick={() => handlePublishOne(b.id)}
                               disabled={publishingIds.has(b.id)}
@@ -390,6 +423,9 @@ function TopicsView({ addToast, onSelectBlog }: {
                             >
                               {publishingIds.has(b.id) ? 'Publishing…' : 'Publish'}
                             </button>
+                          )}
+                          {b._publishing && !b.published_url && (
+                            <span className="text-2xs text-editorial-muted italic whitespace-nowrap">Publishing…</span>
                           )}
                         </div>
                       )}

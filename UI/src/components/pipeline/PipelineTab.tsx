@@ -3,6 +3,7 @@ import { fetchAnswers, updateAnswer, approveAnswer, rejectAnswer, fetchSchema, p
 import type { ToastMessage } from '../../types';
 import PipelineRow from './PipelineRow';
 import Toast from '../shared/Toast';
+import ApprovalProgressBar from '../shared/ApprovalProgressBar';
 
 type PipelineView = 'pending' | 'published';
 
@@ -49,9 +50,16 @@ export default function PipelineTab() {
 
   const handleApprove = useCallback(async (id: number) => {
     try {
-      await approveAnswer(id);
-      setAnswers((prev) => prev.map((a) => a.id === id ? { ...a, review_status: 'approved' } : a));
-      addToast('success', 'Approved');
+      const r: any = await approveAnswer(id);
+      setAnswers((prev) => prev.map((a) => a.id === id ? {
+        ...a,
+        review_status: 'approved',
+        approval_source: r?.approval_source || 'manual',
+        _publishing: r?.publish_triggered ? true : a._publishing,
+      } : a));
+      if (r?.already_approved) addToast('success', 'Already approved — no change.');
+      else if (r?.publish_triggered) addToast('success', 'Approved. Publishing in background…');
+      else addToast('success', 'Approved');
     } catch { addToast('error', 'Failed to approve'); }
   }, [addToast]);
 
@@ -153,6 +161,8 @@ export default function PipelineTab() {
           </button>
         )}
       </div>
+
+      <ApprovalProgressBar kind="answer" />
 
       {/* Pending vs Published tabs */}
       <div className="flex gap-0 mb-6 border-b border-cream-border">

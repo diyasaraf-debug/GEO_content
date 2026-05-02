@@ -3,6 +3,7 @@ import {
   RefreshCw, Clock, CheckCircle2, XCircle, Loader2,
   CalendarClock, AlarmClock, ChevronDown, ChevronUp, Rss, ExternalLink,
 } from 'lucide-react';
+import { WEBOPS_BASE } from '../webops/webops-api';
 
 // ---------------------------------------------------------------------------
 // Types (mirrors shopify-webops backend)
@@ -46,13 +47,12 @@ interface BlogRefreshConfig {
 }
 
 // ---------------------------------------------------------------------------
-// API — calls the WebOps backend on port 3001
+// API — calls the WebOps backend. Uses the shared WEBOPS_BASE constant so the
+// URL cannot drift from the rest of the webops UI (single source of truth).
 // ---------------------------------------------------------------------------
 
-const BASE = 'http://localhost:3001';
-
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetch(`${WEBOPS_BASE}${path}`, {
     headers: { 'content-type': 'application/json', ...init?.headers },
     ...init,
   });

@@ -71,7 +71,34 @@ export interface SchemaDocument {
   updated_at: string;
 }
 
-export type TabId = 'reddit' | 'raw-data' | 'entity-map' | 'pipeline' | 'blog' | 'blog-refresh' | 'webops';
+export type TabId = 'reddit' | 'raw-data' | 'entity-map' | 'pipeline' | 'blog' | 'blog-refresh' | 'webops' | 'languages';
+
+export interface Language {
+  code: string;
+  name: string;
+  locale_hint: string;
+  enabled_faq: number;
+  enabled_blog: number;
+  is_seed: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// Daily approval state per content type — drives ApprovalProgressBar
+export interface ApprovalBucket {
+  cap: number;
+  manual: number;
+  auto: number;
+  total: number;
+  remaining: number;
+}
+export interface ApprovalStatus {
+  date: string;
+  cutoff_hhmm: string;
+  query: ApprovalBucket;
+  blog: ApprovalBucket;
+  answer: ApprovalBucket;
+}
 
 export interface ToastMessage {
   id: string;

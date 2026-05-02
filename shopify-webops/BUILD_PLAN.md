@@ -77,9 +77,9 @@ The repository is currently organized into these layers:
 
 Files:
 
-- [src/config/metafields.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/config/metafields.ts:1)
-- [src/config/policies.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/config/policies.ts:1)
-- [src/config/shopify.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/config/shopify.ts:1)
+- [src/config/metafields.ts](src/config/metafields.ts)
+- [src/config/policies.ts](src/config/policies.ts)
+- [src/config/shopify.ts](src/config/shopify.ts)
 
 Purpose:
 
@@ -92,7 +92,7 @@ Purpose:
 
 File:
 
-- [src/types.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/types.ts:1)
+- [src/types.ts](src/types.ts)
 
 Purpose:
 
@@ -102,9 +102,9 @@ Purpose:
 
 Files:
 
-- [src/data/mock-store.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/data/mock-store.ts:1)
-- [src/data/seed-state.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/data/seed-state.ts:1)
-- [src/data/benchmark.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/data/benchmark.ts:1)
+- [src/data/mock-store.ts](src/data/mock-store.ts)
+- [src/data/seed-state.ts](src/data/seed-state.ts)
+- [src/data/benchmark.ts](src/data/benchmark.ts)
 
 Purpose:
 
@@ -116,21 +116,27 @@ Purpose:
 
 Files:
 
-- [src/services/runtime/runtime.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/runtime/runtime.ts:1)
-- [src/services/workflows/workflows.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/workflows/workflows.ts:1)
-- [src/services/approvals/risk.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/approvals/risk.ts:1)
-- [src/services/shared/validation.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shared/validation.ts:1)
-- [src/services/catalog/catalog-health.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog/catalog-health.ts:1)
-- [src/services/catalog/catalog-ops.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog/catalog-ops.ts:1)
-- [src/services/catalog/schema.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog/schema.ts:1)
-- [src/services/catalog/breadcrumbs.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/catalog/breadcrumbs.ts:1)
-- [src/services/kb/kb.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/kb/kb.ts:1)
-- [src/services/approvals/approvals.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/approvals/approvals.ts:1)
-- [src/services/shopify/app-dependencies.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/app-dependencies.ts:1)
-- [src/services/shared/benchmark.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shared/benchmark.ts:1)
-- [src/services/workflows/workflow-definitions.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/workflows/workflow-definitions.ts:1)
-- [src/services/shared/provenance.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shared/provenance.ts:1)
-- [src/services/runtime/state.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/runtime/state.ts:1)
+- [src/services/runtime/runtime.ts](src/services/runtime/runtime.ts)
+- [src/services/workflows/workflows.ts](src/services/workflows/workflows.ts)
+- [src/services/approvals/risk.ts](src/services/approvals/risk.ts)
+- [src/services/shared/validation.ts](src/services/shared/validation.ts)
+- [src/services/catalog/catalog-health.ts](src/services/catalog/catalog-health.ts)
+- [src/services/catalog/catalog-ops.ts](src/services/catalog/catalog-ops.ts)
+- [src/services/catalog/schema.ts](src/services/catalog/schema.ts)
+- [src/services/catalog/breadcrumbs.ts](src/services/catalog/breadcrumbs.ts)
+- [src/services/kb/kb.ts](src/services/kb/kb.ts)
+- [src/services/approvals/approvals.ts](src/services/approvals/approvals.ts)
+- [src/services/shopify/app-dependencies.ts](src/services/shopify/app-dependencies.ts)
+- [src/services/shared/benchmark.ts](src/services/shared/benchmark.ts)
+- [src/services/workflows/workflow-definitions.ts](src/services/workflows/workflow-definitions.ts)
+- [src/services/shared/provenance.ts](src/services/shared/provenance.ts)
+- [src/services/runtime/state.ts](src/services/runtime/state.ts)
+- [src/services/blog-refresh/blog-refresh.ts](src/services/blog-refresh/blog-refresh.ts)
+- [src/services/approvals/approval-execution.ts](src/services/approvals/approval-execution.ts)
+- [src/services/db/database.ts](src/services/db/database.ts)
+- [src/services/shopify/store-credentials.ts](src/services/shopify/store-credentials.ts)
+- [src/services/catalog/catalog-mapping.ts](src/services/catalog/catalog-mapping.ts)
+- [src/services/runtime/run.ts](src/services/runtime/run.ts)
 
 Purpose:
 
@@ -146,8 +152,8 @@ Purpose:
 
 Files:
 
-- [src/services/ai/ai.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/ai/ai.ts:1)
-- [python/gemini_client.py](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/python/gemini_client.py:1)
+- [src/services/ai/ai.ts](src/services/ai/ai.ts)
+- [python/gemini_client.py](python/gemini_client.py)
 
 Purpose:
 
@@ -162,10 +168,10 @@ Purpose:
 
 Files:
 
-- [src/services/shopify/shopify-client.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/shopify-client.ts:1)
-- [src/services/shopify/shopify-mapper.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/shopify-mapper.ts:1)
-- [src/services/shopify/shopify.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/shopify.ts:1)
-- [src/services/shopify/webhooks.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/services/shopify/webhooks.ts:1)
+- [src/services/shopify/shopify-client.ts](src/services/shopify/shopify-client.ts)
+- [src/services/shopify/shopify-mapper.ts](src/services/shopify/shopify-mapper.ts)
+- [src/services/shopify/shopify.ts](src/services/shopify/shopify.ts)
+- [src/services/shopify/webhooks.ts](src/services/shopify/webhooks.ts)
 
 Purpose:
 
@@ -182,7 +188,7 @@ Purpose:
 
 File:
 
-- [src/server.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/server.ts:1)
+- [src/server.ts](src/server.ts)
 
 Purpose:
 
@@ -206,7 +212,7 @@ These modules already exist conceptually in code and are intended to become UI s
 - Variants & Listings
 - Schema
 - Breadcrumbs
-- Knowledge Base
+- Knowledge Base (3 sub-tabs: **Per-product**, **Per-category**, **Overall/Brand-level**)
 - Discounts
 - Approvals
 - Automation
@@ -215,7 +221,7 @@ These modules already exist conceptually in code and are intended to become UI s
 
 These are defined in:
 
-- [src/platform/modules.ts](/Users/diyasaraf/Documents/Claude/Projects/Shopify%20webops:seo%20dashboard/src/platform/modules.ts:1)
+- [src/platform/modules.ts](src/platform/modules.ts)
 
 ## What Is Implemented Right Now
 
@@ -324,20 +330,31 @@ Implemented:
 
 ## Runtime Endpoints
 
-Currently exposed:
+Currently exposed (per-brand routes require `x-brand` header, port 3000):
 
 - `GET /health`
-- `GET /api/state`
+- `GET /api/state` (brand-scoped)
+- `GET /api/products` (brand-scoped)
+- `GET /api/catalog/health` (brand-scoped)
+- `GET /api/operations/summary`
+- `GET /api/approvals/queue`
+- `GET /api/rollbacks`
 - `POST /api/workflows/run`
+- `POST /api/workflows/queue`
+- `POST /api/run`
 - `POST /api/variants/title`
 - `POST /api/metafields/upsert`
 - `POST /api/state/reset`
-- `GET /api/shopify/status`
-- `POST /api/shopify/sync`
-- `POST /api/shopify/product/update`
-- `POST /api/shopify/metafield/set`
-- `POST /api/shopify/file/alt`
-- `POST /api/shopify/inventory-item/update`
+- `POST /api/approvals/edit-by-id`
+- `POST /api/approvals/reject` / `reject-by-id` / `bulk-reject`
+- `GET /api/shopify/status` (brand-scoped)
+- `POST /api/shopify/sync` (brand-scoped)
+- `POST /api/shopify/product/update` (brand-scoped)
+- `POST /api/shopify/metafield/set` (brand-scoped)
+- `POST /api/shopify/metafield/delete` (brand-scoped)
+- `POST /api/shopify/file/alt/update` (brand-scoped)
+- `POST /api/shopify/inventory/item/update` (brand-scoped)
+- `GET /api/blogs/status` / `POST /api/blogs/refresh` / `POST /api/blogs/schedule`
 - `POST /webhooks/shopify`
 
 ## Data Source Strategy
@@ -407,31 +424,174 @@ Current Gemini execution style:
 - service account auth
 - timeout-protected Node wrapper
 
+## Shopify-Doc-Backed Requirements (Canonical)
+
+This section is the authoritative spec. Every operation below is cross-checked against `shopify.dev` (verified) or `help.shopify.com` (flagged where blocked by 403s during automated fetch). Any implementation must match this.
+
+### 1. Product Titles
+
+- **Verified (shopify.dev):** `title` is used to derive `handle`. No API-enforced length.
+- **Scope / Mutation:** `write_products` → `productUpdate`. SEO title is separate via `seo: { title }`.
+- **Gotcha:** Changing `title` changes `handle` → inbound URLs break unless you override `handle` and add a redirect.
+- **Doc-unverified:** the 150-char limit / "front-load keywords" guidance (help.shopify.com returned 403 during verification).
+
+### 2. Product Descriptions
+
+- **Verified:** `description` is read-only derived; only `descriptionHtml` is persisted.
+- **Scope / Mutation:** `write_products` → `productUpdate`. For bulk: wrap in `bulkOperationRunMutation`.
+- **Format:** allowed tags `<p>, <strong>, <em>, <ul>, <li>, <h2>/<h3>, <a>, <table>, <img>`. `<script>`/`<iframe>` stripped.
+- **Structured-block template (internal convention):** one-line benefit → suitable for → key actives (with %) → free from → certifications → usage → pairs well with. Each block conditional on real data presence.
+- **Doc-unverified:** 6,000-char legal-disclosure rule (needs live help-doc check).
+
+### 3. Taxonomy (SPT) + Category Metafields
+
+- **Verified:** setting `category` (e.g., `gid://shopify/TaxonomyCategory/aa-6-2-3`) auto-provisions definitions under the reserved `shopify` namespace. Taxonomy tree at `shopify.github.io/product-taxonomy/`.
+- **Scope / Mutation:** `productUpdate { category }` → `metafieldsSet { namespace: "shopify", key: ... }` for auto-provisioned category metafields.
+- **Gotchas:** (a) category must match product's **primary** function; (b) changing category orphans old category-metafield values; (c) `shopify` namespace is reserved — cannot create own definitions there via `metafieldDefinitionCreate`.
+
+### 4. Standard Metafields + Variant Weight
+
+- **Verified:** weight lives on `InventoryItem.measurement.weight` (post-2024 API), **not** on `ProductVariant` directly.
+- **Scope / Mutation:** `productVariantsBulkUpdate` with `variants: [{ id, inventoryItem: { measurement: { weight: { value, unit: GRAMS } } } }]`. Standard metafields via `metafieldsSet`.
+- **Gotcha:** deprecated `weight`/`weightUnit` on variant silently fails on current API versions.
+
+### 5. Custom Metafields — Create + Fill
+
+- **Verified (shopify.dev):** `metafieldDefinitionCreate` required inputs = `name, namespace, key, type, ownerType`. Types include `single_line_text_field, multi_line_text_field, list.single_line_text_field, dimension, weight, json, url, color, rating, product_reference, metaobject_reference, file_reference`. Access: `{ admin: MERCHANT_READ_WRITE, storefront: PUBLIC_READ }`.
+- **Scope / Mutation:** `write_metafield_definitions` + `write_products` → `metafieldDefinitionCreate` → `metafieldsSet`.
+- **Gotchas:** (a) duplicate definition throws `TAKEN` userError — swallow it; (b) `metafieldsSet` writes values even without a definition ("unstructured") — **always create definition first**.
+
+### 6. Images & Alt Text
+
+- **Verified (shopify.com/blog):** alt text max 512 chars, 125 or less is ideal. Don't start with "image of"/"picture of", don't stuff keywords, use `alt=""` for decorative images. Descriptive filenames help SEO.
+- **Scope / Mutation:** `write_products` + `write_files`. New image: `stagedUploadsCreate` → PUT/POST to returned URL → `productCreateMedia(productId, media: [{ originalSource, mediaContentType: IMAGE, alt }])`. Alt update: `fileUpdate`.
+- **Gotcha:** WebP/AVIF accepted at upload but Shopify re-encodes via CDN on delivery.
+- **Doc-unverified:** 2048×2048 max dimension (community claim, not confirmed in live doc).
+
+### 7. Catalog Mapping (variant grouping)
+
+- **Entirely doc-unverified** — both help.shopify.com URLs 403'd. The specific UI path *"Products → Catalog Mapping → Add variant selector"* in earlier notes could not be verified.
+- **What's verifiable:** grouping works via `linkedMetafield` on a product option — option values pointing to the same `metaobject_reference` get grouped.
+- **Mutation:** `productOptionUpdate` / `productOptionsCreate` to attach `linkedMetafield`. No dedicated "default-listing selection" mutation surfaced.
+- **Action before building:** manually verify the admin path in the live help doc.
+
+### 8. Combined Listings (bundles / kits)
+
+- **Verified (shopify.dev):** **Shopify Plus-only.** Requires Combined Listings app install.
+- **Mutation:** `combinedListingUpdate(parentProductId, productsAdded, productsEdited, productsRemovedIds, optionsAndValues, title)`. Children reference parent via `ChildProductRelationInput`.
+- **Hard limits (verbatim):** parent up to 60 children; parent+children up to 2000 variants total; parent up to 3 options (6 total incl. child); combined listings can't nest; sold only via Online Store channel; sales tracked on children, not parent.
+- **Missing from backend:** `combinedListingUpdate` — to be added.
+
+### 9. Currency Localization / Markets
+
+- **Verified (partial):** three currency concepts — presentment, shop, settlement. Multi-currency requires Shopify Payments in supported regions.
+- **Mutation:** market-specific pricing via `priceListCreate(context: { marketContext | countryContext })` → `priceListFixedPricesAdd`. Market catalog exclusion via `publicationCreate` / `publicationUpdate`.
+- **Gotchas:** (a) market catalogs can hide products — product behaves as archived from that market's view; (b) hardcoded storefront URLs bypass locale routing.
+- **Missing from backend:** `priceListCreate`, `priceListFixedPricesAdd`, `publicationCreate`/`publicationUpdate`.
+
+### 10. Discounts — Automatic vs Code-Based
+
+- **Verified (shopify.dev):** `discountAutomaticBasicCreate` = applied automatically at cart/checkout (no code). `discountCodeBasicCreate` = code-gated counterpart. Required inputs: `customerGets`, `combinesWith { orderDiscounts, productDiscounts, shippingDiscounts }`, `startsAt`, `endsAt`.
+- **Gotcha:** `combinesWith` default is no-combine — silently suppresses stacking.
+- **Doc-unverified:** the "agentic checkouts cannot enter promo codes → automatic discounts only" guidance (agentic-storefronts help page 403). Treat as working assumption pending live-doc confirmation.
+- **Missing from backend:** both discount mutations.
+
+### 11. Knowledge Base for Agentic Storefronts — **BLOCKED**
+
+- **Verified via App Store listing:** "Shopify Knowledge Base" app is free, admin-UI only. **No public API for FAQ management.** App reviews explicitly flag this as a gap.
+- **Real-world consequence:** the pipeline cannot push FAQ content into the Knowledge Base app programmatically today. Workarounds:
+  - (a) admin-session automation (fragile);
+  - (b) store FAQ content in `metafieldsSet` under the `faq` namespace on the Shop resource — but agents won't index these the same way.
+- **Action:** treat as blocked on Shopify shipping the Knowledge Base admin API. Generate and store FAQ content internally (see KB Tab Structure below); hold off on KB-specific push automation until Shopify ships the API.
+
+### 12. Bulk Operations
+
+- **Verified:** `bulkOperationRunQuery` returns JSONL URL valid 7 days. Query must include ≥1 connection field, max 5 connections, max nesting depth 2. One bulk query + one bulk mutation per shop at a time.
+- **Mutation:** `bulkOperationRunMutation(mutation, stagedUploadPath)` after `stagedUploadsCreate(resource: BULK_MUTATION_VARIABLES)`.
+- **Impact:** right surface for catalog-wide writes once beyond aqua-staging. Not yet in backend.
+
+---
+
+## Knowledge Base Tab Structure
+
+The Knowledge Base module in the UI surfaces three sub-tabs reflecting the three scopes of FAQ/KB content the pipeline generates.
+
+### Tab 1 — **Per-product KB**
+
+- One FAQ set per product. Generated from the product's context: title, description, actives/metafields, category.
+- Typical questions: "Is this product suitable for [skin type]?", "When should I apply it?", "Which concern does it target?", "What results can I expect in X weeks?", "Can I layer it with [another product]?"
+- Storage: metafield `faq.per_product` on the product resource (JSON list of `{question, answer, source}`).
+- Generator: `generateProductFaqDraft(product)` — uses brand voice + ingredient context from Phase 1 generators.
+- UI: table view under each product, approvable entries like any other suggestion.
+
+### Tab 2 — **Per-category KB**
+
+- One FAQ set per product category (e.g., "Sunscreens", "Serums", "Moisturisers", "Combos/Kits").
+- Typical questions: "How do I choose the right sunscreen for my skin type?", "What's the difference between a gel and a cream sunscreen?", "How often should I reapply?", "Can I use a sunscreen with retinol at night?"
+- Storage: metaobject `category_faq` keyed by SPT category (or product type). Fields: `{category_key, faqs: [{question, answer}]}`.
+- Generator: `generateCategoryFaqDraft(category, products_in_category)` — aggregates common ingredients/concerns across all products in the category.
+- UI: separate list view by category under the KB module.
+
+### Tab 3 — **Overall / Brand-level KB**
+
+- Brand-identity FAQs, certifications, shipping/returns, policies, complete AM/PM routine guides.
+- Typical content: 40 Q&As across brand-story / product-recommendations / ingredient-education / certifications / shipping / routines (template delivered 2026-04-23).
+- Storage: metafield set on Shop resource under `faq.brand_overall` namespace (single JSON doc, versioned).
+- Generator: curated content, not purely AI-generated. AI helps write answers; brand team verifies factual fields (shipping timelines, certifications, prices) — marked `[VERIFY]` placeholders in drafts.
+- UI: single structured editor under the KB module with all 6 sections (Brand identity, Product recommendations, Ingredient education, Certifications, Shipping & policies, Routines AM/PM).
+
+### Publishing flow for all 3 tabs
+
+Until Shopify ships a KB admin API:
+
+1. Content stored in our metafields (`faq.per_product`, `category_faq` metaobject, `faq.brand_overall`).
+2. Team exports as CSV / copy-paste block from the UI.
+3. Team pastes into the Shopify Knowledge Base admin UI manually.
+4. When Shopify ships the API, automate with `metafieldsSet` or a dedicated `knowledgeBaseEntryUpsert`-style mutation (whatever Shopify ultimately exposes).
+
+### Approval flow
+
+All 3 tabs route through the standard pre-apply approval queue — same as product titles, descriptions, etc. No auto-apply.
+
+---
+
+## Missing Mutations to Add to Backend
+
+Based on the Shopify-doc-backed spec above, the following mutations are **not yet wired** in `src/services/shopify/shopify.ts` and are blocking full checklist coverage:
+
+| Mutation | Unblocks section | Plan tier |
+|---|---|---|
+| `combinedListingUpdate` | §8 bundles / kits | Plus-only |
+| `priceListCreate`, `priceListFixedPricesAdd` | §9 market-specific pricing | All plans |
+| `publicationCreate`, `publicationUpdate` | §9 market catalog exclusion | All plans |
+| `discountAutomaticBasicCreate`, `discountCodeBasicCreate` | §10 discounts (agentic-compatible) | All plans |
+| `bulkOperationRunQuery`, `bulkOperationRunMutation`, `stagedUploadsCreate(resource: BULK_MUTATION_VARIABLES)` | §12 catalog-scale reads & writes | All plans |
+| `productOptionUpdate`, `productOptionsCreate` | §7 catalog mapping (variant grouping via `linkedMetafield`) | All plans |
+
+---
+
 ## What Is Not Yet Complete
 
 These areas still need more implementation before the platform can be considered production-ready:
 
-- approval action endpoints for applying approved changes directly to Shopify
-- audit log persistence beyond local state snapshots
-- richer webhook coverage beyond current topic handling
-- full product pagination sync for larger catalogs
-- real OCR integration for clinical banners
-- persistent job queue
-- Postgres storage
-- auth and access control
-- UI
-- tests
+- The 6 mutations listed above (Missing Mutations)
+- Knowledge Base — the generator side (three sub-tab workflows) + export-to-CSV for manual paste. Programmatic push blocked on Shopify API.
+- Full catalog-wide runs via `bulkOperationRunQuery`/`bulkOperationRunMutation` (beyond aqua-staging's ~200 products)
+- Postgres storage (currently SQLite — fine for now)
+- Auth / access control
+- Tests
+- Prod-brand Shopify app scopes (Aqualogica, Dr. Sheth's, Derma Co, BBlunt) — Phase 0 user-side action
 
 ## Immediate Next Steps
 
-The next recommended implementation order is:
+Ordered by leverage:
 
-1. build approval action endpoints
-2. connect approved title/description/metafield changes to Shopify mutations
-3. add a dedicated audit log store
-4. add queue-based background execution
-5. add OCR pipeline for image/clinical extraction
-6. then build the dashboard UI
+1. **Structured-description generator** (§2) — enrich `generateDescriptionDraft` with the 7-block template (benefit → suitable-for → actives → free-from → certifications → usage → pairs-with). In progress.
+2. **Wire missing mutations** — start with `discountAutomaticBasicCreate`/`discountCodeBasicCreate` (§10) and `publicationCreate`/`publicationUpdate` (§9). Quick wins, clear doc.
+3. **Knowledge Base module** — build the 3-tab generator + storage (per-product, per-category, overall). Export to CSV for manual admin-UI paste until API ships.
+4. **Bulk operations wrapper** (§12) — once ready to go past aqua-staging, needed for catalog-scale writes on the 4 prod brands.
+5. **Combined Listings** (§8) — Plus-only; revisit when a prod brand formally needs bundle/kit merging.
+6. **Catalog Mapping** (§7) — verify admin path in live help doc before building.
 
 ## Build Philosophy
 

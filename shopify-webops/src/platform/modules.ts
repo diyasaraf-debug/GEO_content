@@ -56,7 +56,6 @@ export const dashboardModules: DashboardModule[] = [
     breadcrumb: ["Content", "Images & Alt Text"],
     capabilities: [
       "bulk alt text generation",
-      "image description generation",
       "OCR extraction",
       "image QA flags"
     ]

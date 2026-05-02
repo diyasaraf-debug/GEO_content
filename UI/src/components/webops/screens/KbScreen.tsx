@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen, Package, FolderTree, Building2, Download,
-  Loader2, ChevronDown, ChevronRight, RefreshCw, Plus,
-  Network, AlertCircle,
+  Loader2, ChevronDown, ChevronRight, RefreshCw,
 } from 'lucide-react';
 import { wapi, WEBOPS_BASE } from '../webops-api';
 
@@ -51,16 +50,23 @@ export default function KbScreen({ brand }: Props) {
   // Auto-populate the 3 KB levels for this brand if drafts are missing.
   // Picks the top N products / categories so the user gets a populated KB
   // without manually entering ids — they can refine via Regenerate per level.
-  const autoPopulate = useCallback(async () => {
+  const autoPopulate = useCallback(async (scope?: 'overall' | 'product' | 'category') => {
     if (!brand) return;
     const existing = await refresh();
     const hasOverall = existing.some(d => d.scopeType === 'overall');
     const hasProduct = existing.some(d => d.scopeType === 'product');
     const hasCategory = existing.some(d => d.scopeType === 'category');
 
+    // When `scope` is passed, the user clicked an explicit Regenerate button
+    // — force-regenerate that scope even if drafts already exist. Without
+    // `scope` (initial mount auto-populate), only fill in what's missing.
+    const forceOverall = scope === 'overall' || (!scope && !hasOverall);
+    const forceProduct = scope === 'product' || (!scope && !hasProduct);
+    const forceCategory = scope === 'category' || (!scope && !hasCategory);
+
     type ProductLite = { id: string; productType?: string };
     let products: ProductLite[] = [];
-    if (!hasProduct || !hasCategory) {
+    if (forceProduct || forceCategory) {
       try {
         const list = await wapi<ProductLite[]>(`/api/products?brand=${encodeURIComponent(brand)}`);
         products = Array.isArray(list) ? list : [];
@@ -68,13 +74,13 @@ export default function KbScreen({ brand }: Props) {
     }
 
     const tasks: Array<{ label: string; run: () => Promise<unknown> }> = [];
-    if (!hasOverall) {
+    if (forceOverall) {
       tasks.push({
         label: 'Overall',
         run: () => wapi('/api/kb/generate/brand', { method: 'POST', body: JSON.stringify({}) }),
       });
     }
-    if (!hasProduct && products.length) {
+    if (forceProduct && products.length) {
       for (const p of products.slice(0, AUTO_TOP_N)) {
         tasks.push({
           label: `Product ${p.id.split('/').pop()}`,
@@ -85,7 +91,7 @@ export default function KbScreen({ brand }: Props) {
         });
       }
     }
-    if (!hasCategory && products.length) {
+    if (forceCategory && products.length) {
       const seenTypes = new Set<string>();
       const types: string[] = [];
       for (const p of products) {
@@ -111,7 +117,7 @@ export default function KbScreen({ brand }: Props) {
       setAutoStatus(null);
       return;
     }
-    setAutoStatus(`Auto-populating ${tasks.length} KB drafts…`);
+    setAutoStatus(`${scope ? 'Regenerating' : 'Auto-populating'} ${tasks.length} KB drafts…`);
     let done = 0;
     for (const t of tasks) {
       try {
@@ -120,7 +126,7 @@ export default function KbScreen({ brand }: Props) {
         console.warn('KB auto-populate task failed:', t.label, e?.message);
       }
       done += 1;
-      setAutoStatus(`Auto-populated ${done}/${tasks.length}…`);
+      setAutoStatus(`${scope ? 'Regenerated' : 'Auto-populated'} ${done}/${tasks.length}…`);
     }
     setAutoStatus(null);
     await refresh();
@@ -168,6 +174,10 @@ export default function KbScreen({ brand }: Props) {
         </p>
       </div>
 
+      <div className="mb-4 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-xs text-editorial-text/85">
+        This screen is for draft Q&amp;A generation only. Start at the brand, category, or product level, expand a draft to read the questions, and use CSV export if you want to review or move the draft set elsewhere.
+      </div>
+
       {autoStatus && (
         <div className="mb-3 px-3 py-2 bg-cream-dark/50 border border-cream-border rounded text-xs text-editorial-text/85 flex items-center gap-2">
           <Loader2 size={11} className="animate-spin" /> {autoStatus}
@@ -189,7 +199,7 @@ export default function KbScreen({ brand }: Props) {
           </p>
           <button
             disabled={generating !== null || autoStatus !== null}
-            onClick={() => autoPopulate()}
+            onClick={() => autoPopulate('product')}
             className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed mt-auto"
           >
             <RefreshCw size={11} className={generating ? 'animate-spin' : ''} /> Regenerate
@@ -206,7 +216,7 @@ export default function KbScreen({ brand }: Props) {
           </p>
           <button
             disabled={generating !== null || autoStatus !== null}
-            onClick={() => autoPopulate()}
+            onClick={() => autoPopulate('category')}
             className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed mt-auto"
           >
             <RefreshCw size={11} className={generating ? 'animate-spin' : ''} /> Regenerate
@@ -224,7 +234,7 @@ export default function KbScreen({ brand }: Props) {
           </p>
           <button
             disabled={generating !== null || autoStatus !== null}
-            onClick={() => autoPopulate()}
+            onClick={() => autoPopulate('overall')}
             className="btn-primary text-xs flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed mt-auto"
           >
             <RefreshCw size={11} className={generating ? 'animate-spin' : ''} /> Regenerate
@@ -305,12 +315,18 @@ function DraftSection({
 }) {
   const Icon = scope === 'product' ? Package : scope === 'category' ? FolderTree : Building2;
   const label = scope.charAt(0).toUpperCase() + scope.slice(1);
+  const scopeHint = scope === 'product'
+    ? 'Product-specific FAQs'
+    : scope === 'category'
+      ? 'Category-level FAQs'
+      : 'Brand-level FAQs';
 
   return (
     <div className="bg-white border border-cream-border rounded overflow-hidden">
       <div className="flex items-center gap-2 px-4 py-3 border-b border-cream-border bg-cream/40">
         <Icon size={14} className="text-editorial-muted" />
         <h3 className="text-sm font-semibold text-navy flex-1">{label}</h3>
+        <span className="text-2xs text-editorial-muted/60">{scopeHint}</span>
         <span className="text-2xs text-editorial-muted/60">{drafts.length} draft{drafts.length > 1 ? 's' : ''}</span>
         <button
           onClick={onDownloadScope}

@@ -14,6 +14,7 @@ const FIELD_LABELS: Record<string, string> = {
   descriptionHtml:     'Product Description',
   seoTitle:            'SEO Title',
   seoDescription:      'SEO Description',
+  sptCategory:         'SPT Category',
   meta_title:          'SEO Title',
   meta_description:    'Meta Description',
   image_alt_text:      'Image Alt Text',
@@ -33,10 +34,24 @@ const FIELD_LABELS: Record<string, string> = {
   tags:                'Tags',
 };
 
+function humanizeToken(v: string): string {
+  return v
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
 function humanField(f: string): string {
+  if (f.startsWith('variant:')) {
+    if (f.endsWith(':title')) return 'Variant Title';
+    if (f.endsWith(':weight')) return 'Variant Weight';
+    if (f.endsWith(':barcode')) return 'Variant Barcode';
+  }
+  if (f.includes('.')) {
+    const parts = f.split('.');
+    return humanizeToken(parts[parts.length - 1]);
+  }
   return FIELD_LABELS[f]
-    ?? f.replace(/_/g, ' ').replace(/html$/i, '').trim()
-       .replace(/\b\w/g, c => c.toUpperCase());
+    ?? humanizeToken(f.replace(/html$/i, '').trim());
 }
 
 // ─── Scope + chip classification ──────────────────────────────────────────────
@@ -366,6 +381,12 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
         })}
       </div>
 
+      <div className="mb-3 rounded border border-cream-border bg-cream-dark/40 px-3 py-2 text-xs text-editorial-text/85">
+        {scope === 'product' && 'Product review is for content, taxonomy, SEO, and structured field suggestions before they become live store data.'}
+        {scope === 'variant' && 'Variant review is for title, barcode, and weight corrections. Most of these come from catalog cleanup or packaging-derived structure checks.'}
+        {scope === 'collection' && 'Collection review is reserved for collection-structure and listing-level changes when those workflows produce queue items.'}
+      </div>
+
       {/* Chips */}
       {chipsForScope.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap mb-3">
@@ -391,7 +412,7 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
         <button onClick={bulkApproveAll} disabled={bulking || totalPending === 0}
           className="flex items-center gap-1.5 bg-rust hover:bg-rust-dark text-white text-xs font-semibold px-3 py-2 rounded transition-colors disabled:opacity-50">
           {bulking ? <Loader2 size={12} className="animate-spin" /> : <Zap size={12} />}
-          Approve all ≥85
+          Auto-approve safe (≥85)
         </button>
         {selectedIds.length > 0 && (
           <button onClick={approveSelected} disabled={bulking}
@@ -465,7 +486,11 @@ export default function ReviewScreen({ onQueueChange, brand }: Props) {
         <div className="bg-white rounded border border-cream-border p-14 text-center">
           <h3 className="editorial-heading text-base mb-1">{totalPending === 0 ? 'All caught up!' : 'No matches'}</h3>
           <p className="text-sm text-editorial-muted">
-            {totalPending === 0 ? 'No pending changes to review.' : 'Try clearing filters.'}
+            {totalPending === 0
+              ? 'No pending changes to review.'
+              : scope === 'collection'
+                ? 'No collection-level changes are currently queued. Try switching scope or clearing filters.'
+                : 'Try clearing filters.'}
           </p>
         </div>
       )}
@@ -617,11 +642,14 @@ function SuggestionCard({
 
   const currentStr = fmtVal(item.suggestion.currentValue);
   const isEmpty    = !item.suggestion.currentValue || currentStr === '—';
-  const verb       = isEmpty ? 'Add' : 'Rewrite';
+  const verb       = isEmpty ? 'Set' : 'Update';
   const conf       = item.suggestion.confidence ?? 0;
 
   const dotColor = conf >= 85 ? 'bg-emerald-500' : conf >= 60 ? 'bg-amber-400' : 'bg-red-400';
   const label    = groupBy === 'product' ? humanField(item.suggestion.field) : item.productTitle;
+  const fieldPath = item.suggestion.field.startsWith('variant:')
+    ? item.suggestion.field.replace(/^variant:[^:]+:/, 'variant.')
+    : item.suggestion.field;
 
   async function act(fn: () => void | Promise<void>) {
     setActing(true);
@@ -677,6 +705,7 @@ function SuggestionCard({
             </span>
 
             <span className="text-xs font-medium text-navy truncate">{label}</span>
+            <span className="text-2xs font-mono text-editorial-muted/45 truncate">{fieldPath}</span>
 
             <div className="ml-auto flex items-center gap-2 shrink-0" onClick={e => e.stopPropagation()}>
               {/* Confidence dot */}
