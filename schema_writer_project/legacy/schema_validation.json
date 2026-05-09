@@ -1,0 +1,1232 @@
+{
+  "aqualogica": {
+    "2-step-radiant-skin-duo": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (2 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "3-step-radiant-skin-trio": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "aqualogica-glow-hydrate-protect-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (7 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (3 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "ban-the-tan-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "barrier-boosting-pair": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "barrier-repair-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "bright-make-up-set-sunscreen-mist": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "bright-radiant-skin-trio-radiance-dewy-sunscreen-radiance-squishy-shower-gel-radiance-smoothie-face-wash": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "bright-tone-up-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "daily-detan-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (1 < 4)",
+        "FAQ count is shallower than reference (20 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "daily-dewy-skin-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "daily-glow-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "daily-radiance-detan-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "detan-brighter-skin-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (20 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "detan-cleanse-protect-combo-detan-dewy-sunscreen-detan-smoothie-face-wash": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (2 < 4)",
+        "FAQ count is shallower than reference (22 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "detan-dewy-sunscreen-spray": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "detan-dewy-sunscreen-with-spf-50-pa-for-uvab-and-blue-light-protection-for-glowing-and-well-protected-skin": {
+      "errors": [],
+      "warnings": []
+    },
+    "detan-dewy-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (19 < 24)"
+      ]
+    },
+    "detan-glow-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (7 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "detan-hydrate-trio": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "detan-oil-balance-fluid-sunscreen-for-oily-skin": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "detan-skin-brightening-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "detan-sunscreen-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (1 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "dewy-sun-shields-kit": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "everyday-glow-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glow-booster-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (1 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glow-day-night-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (1 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glow-delicious-dream-cream": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (6 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "glow-dewy-skin-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (7 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (2 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glow-dewy-skin-trio": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glow-dewy-sunscreen-with-spf-50-pa-for-uvab-and-blue-light-protection-for-glowing-and-well-protected-skin": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (19 < 24)"
+      ]
+    },
+    "glow-dewy-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "glow-dewy-sunstick": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "glow-infused-tinted-sunscreen-with-papaya-vitamin-c": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "FAQ count is shallower than reference (20 < 24)"
+      ]
+    },
+    "glow-infused-water-sunscreen-with-papaya-vitamin-c": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (12 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glow-protect-glow-bffs": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (7 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "hello-dewy-skin-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (23 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "hello-tan-free-glow-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (2 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "hydrate-dewy-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (1 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "hydrate-refresh-skin-duo": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (20 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "hydrate-sunscreen-with-coconut-water-and-hyaluronic-acid": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "illuminate-dewy-sunscreen-spf-50-pa-with-wild-berries-alpha-arbutin": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "protect-glow-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "purify-protect-duo": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "radiance-cleanse-hydrate-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "radiance-cleanse-protect-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (2 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "radiance-cleanse-protect-kit-html": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (21 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "radiance-daily-trio": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (15 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "radiance-dewy-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "radiance-oil-control-fluid-sunscreen-for-oily-skin": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "radiance-plump-protect-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "radiance-protect-glow-duo-radiance-oil-free-moisturizer-radiance-dewy-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "radiance-refresh-shield-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (19 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "radiance-sunscreen-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "radiant-oil-free-skin-kit": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "FAQ count is shallower than reference (14 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "refresh-protect-duo": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "skin-radiance-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "the-glow-getter-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    }
+  },
+  "drsheths": {
+    "ashwagandha-alpha-arbutin-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (8 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "centella-niacinamide-oil-acne-control-sunscreen-spf-50-pa": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (6 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "centella-niacinamide-oil-free-matte-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (8 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "centella-niacinamide-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "ceramide-vitamin-c-long-lasting-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "ceramide-vitamin-c-oil-free-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "ceramide-vitamin-c-sunscreen-spf-50-pa": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "ceramide-vitamin-c-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "haldi-hyaluronic-acid-sunscreen-spf-50-pa": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "haldi-hyaluronic-acid-sunscreen-spray-spf-50-pa": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "haldi-hyaluronic-acid-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "kesar-kojic-acid-oil-free-sunscreen-copy": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (13 < 24)"
+      ]
+    },
+    "kesar-kojic-acid-oil-free-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "kesar-kojic-acid-sunscreen": {
+      "errors": [
+        "Missing Product field: aggregateRating"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "mineral-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "oats-ceramide-sensitive-skin-sunscreen": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    }
+  },
+  "thedermaco": {
+    "1-hyaluronic-acid-sunscreen-serum-with-spf-50-niacinamide": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "1-hyaluronic-long-lasting-sunscreen-spf-50-pa-with-hyaluronic-acid-vitamin-e-for-upto-6-hour-sun-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "1-hyaluronic-quick-absorbing-sunscreen-spray-with-hyaluronic-acid-vitamin-e": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "1-hyaluronic-sunscreen-aqua-gel-for-broad-spectrum-blue-light-protection-for-oily-dry-acne-prone-skin": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "1-hyaluronic-sunscreen-aqua-gel-with-spf-50-pa": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "1-hyaluronic-sunscreen-aqua-gel": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "1-hyaluronic-sunscreen-hydrating-gel": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (23 < 24)"
+      ]
+    },
+    "1-hyaluronic-sunscreen-oil-free-gel": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "1-hyaluronic-sunscreen-oil-free-matte-gel": {
+      "errors": [
+        "Missing Product field: aggregateRating"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "1-hyaluronic-tinted-sunscreen-gel-for-broad-spectrum-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "1-hyaluronic-tinted-sunscreen-gel-with-spf-60-pa-for-broad-spectrum-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "10-vitamin-c-face-serum-with-niacinamide-hyaluronic-acid-for-skin-radiance": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "2-kojic-acid-face-serum-with-1-alpha-arbutin-niacinamide": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "4-step-combination-skin-kit": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "all-in-one-ctp-kit": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "anti-acne-cleanse-and-protect-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (19 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "c-cinamide-radiance-sunscreen-aqua-gel-with-spf-50-pa": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "c-cinamide-radiance-sunscreen-aqua-gel": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "cleanse-protect-combo-1-hyaluronic-sunscreen-aqua-gel-1-salicylic-acid-gel-face-wash-with-salicylic-acid-witch-hazel": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "clear-and-hydrated-skin-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "clear-skin-sun-protection-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "everyday-ctmp-kit-for-normal-skin": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "everyday-regimen-for-oily-skin": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "filter-free-skin-combo-1-hyaluronic-sunscreen-aqua-gel-10-niacinamide-acid-face-serum": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glow-boosting-treat-protect-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "go-to-regimen-for-normal-skin": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "hyaluronic-invisible-sunscreen-gel-with-hyaluronic-acid-vitamin-e": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "mattifying-100-mineral-powder-sunscreen-with-spf-50-for-on-the-go-broad-spectrum-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "new-acne-busting-kit": {
+      "errors": [
+        "Missing Product field: aggregateRating"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "niacinamide-sunscreen-for-open-pores": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "oil-control-cleanse-and-protect-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "FAQ count is shallower than reference (22 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "pigmentation-fighters-sun-savior-kit": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "pigmentation-fighting-kojic-kit": {
+      "errors": [
+        "Missing Product field: aggregateRating"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "pigmentation-fighting-treat-protect-duo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "pore-minimizing-priming-sunscreen-for-open-pores-uva-uvb-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "pore-minimizing-priming-sunscreen-with-spf-50-pa-for-open-pores-uva-uvb-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "radiant-skin-combo-1-hyaluronic-sunscreen-aqua-gel-10-vitamin-c-face-serum-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "sensitive-skin-saviours-ctmp-kit": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "summer-essentials-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "tdc-4-step-normal-skin-kit": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "tdc-anti-acne-sun-protection-kit": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "tdc-oily-skin-essentials": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "ultra-light-zinc-mineral-sunscreen-with-spf-50-for-broad-spectrum-uva-uvb-blue-light-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    },
+    "ultra-matte-sunscreen-gel": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "vitamin-e-sunscreen-for-long-lasting-effect": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (1 < 3)"
+      ]
+    }
+  },
+  "mamaearth": {
+    "aloe-vera-sunscreen-face-serum-with-aloe-vera-ashwagandha-for-uva-b-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "aqua-glow-hydrating-sunscreen-gel-with-himalayan-thermal-water-hyaluronic-acid": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (3 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "FAQ count is shallower than reference (19 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "beetroot-hydraful-hyaluronic-acid-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (3 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)"
+      ]
+    },
+    "chia-calming-sunscreen-with-chia-seed-ceramides-for-healthy-skin-barrier-sun-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)"
+      ]
+    },
+    "chia-oil-free-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "chia-oil-free-sunscreen-with-chia-seed-ceramides-for-healthy-skin-barrier-sun-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (1 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "FAQ count is shallower than reference (17 < 24)"
+      ]
+    },
+    "daily-glow-up-kit": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glow-revival-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "FAQ count is shallower than reference (11 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "glowing-and-sun-safe-skin-combo": {
+      "errors": [
+        "Missing Product field: sku",
+        "Missing Product field: gtin",
+        "Missing Product field: aggregateRating"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "hydragel-indian-sunscreen-with-aloe-vera-raspberry-for-sun-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (3 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "mamaearth-baby-rich-moisturizing-ultra-light-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "FAQ answer includes generic unrelated brand recommendations",
+        "FAQ answer includes generic unrelated brand recommendations"
+      ]
+    },
+    "mamaearth-rice-water-dewy-sunscreen-with-spf-50-pa": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (3 < 9)",
+        "Product field 'hasVariant' is shallower than reference (2 < 3)"
+      ]
+    },
+    "milky-soft-mineral-based-sunscreen-spf-30-with-calendula-for-babies": {
+      "errors": [
+        "Missing Product field: hasPart"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (0 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)"
+      ]
+    },
+    "mineral-based-sunscreen-india": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)"
+      ]
+    },
+    "mineral-based-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)"
+      ]
+    },
+    "rice-glass-skin-started-pack": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "rice-sunscreen-gel-with-rice-water-niacinamide-for-uva-uvb-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (3 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)"
+      ]
+    },
+    "rice-to-radiance-combo-with-rice-water-niacinamide-for-glass-skin-glow": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "FAQ count is shallower than reference (18 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "rice-water-cleanse-protect-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "FAQ count is shallower than reference (18 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "skin-illuminate-sunscreen-gel-spf-50-with-vitamin-c-turmeric-for-uva-b-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (4 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)"
+      ]
+    },
+    "sunscreen-body-lotion-spf-30-aloe-vera": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (3 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "sunscreen-body-lotion-spf-30-ubtan": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "sunscreen-body-lotion-with-spf-30-vitamin-c": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "ubtan-cleanse-sun-shield-combo": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (3 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "Product field 'review' is shallower than reference (0 < 4)",
+        "FAQ count is shallower than reference (23 < 24)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "ubtan-detan-sunscreen-with-turmeric-saffron-for-sun-protection": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (5 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "ultra-light-indian-sunscreen-with-carrot-seed-turmeric-and-spf-50-pa": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (0 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "ultra-light-indian-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (2 < 3)",
+        "FAQ count is shallower than reference (16 < 24)"
+      ]
+    },
+    "ultra-light-turmeric-carrot-oil-sunscreen": {
+      "errors": [],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)",
+        "Product field 'hasVariant' is shallower than reference (2 < 3)",
+        "No marketplace aggregate reviews found (expected from Amazon, Nykaa, Flipkart, etc.)"
+      ]
+    },
+    "vitamin-c-daily-glow-sunscreen-with-vitamin-c-turmeric-for-sun-protection-glow": {
+      "errors": [
+        "Missing Product field: gtin"
+      ],
+      "warnings": [
+        "Product field 'hasPart' is shallower than reference (2 < 9)"
+      ]
+    }
+  }
+}

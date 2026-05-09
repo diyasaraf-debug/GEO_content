@@ -1,0 +1,84 @@
+{
+  "min_faq_count": 20,
+  "min_alternate_names": 10,
+  "min_keywords": 10,
+  "min_sameAs": 3,
+  "min_images": 4,
+  "min_ingredient_parts": 3,
+  "min_audience": 3,
+  "min_variants": 1,
+  "min_subject_of": 2,
+  "min_reviews": 3,
+  "min_additional_properties": 25,
+  "min_problem_graph": 3,
+  "min_ingredient_benefit_graph": 3,
+  "min_external_citations": 5,
+  "min_skin_type_indications": 3,
+  "min_is_similar_to": 2,
+  "min_marketplaces": 3,
+  "min_certifying_bodies": 2,
+  "min_benefit_narrative_words": 50,
+  "min_mechanism_chain_steps": 5,
+  "min_research_claims_per_ingredient": 1,
+  "min_faq_answer_words_avg": 60,
+  "min_molecular_mechanism_words": 12,
+  "min_description_words": 25,
+  "required_non_empty_fields": [
+    "name",
+    "description",
+    "url",
+    "sku",
+    "brand.name",
+    "offers.price",
+    "offers.priceCurrency",
+    "offers.availability"
+  ],
+  "required_review_fields": [
+    "reviewRating.ratingValue",
+    "author.name",
+    "reviewBody"
+  ],
+  "required_research_claim_fields": [
+    "claimStatement",
+    "url",
+    "publisher"
+  ],
+  "requires_iso_test_standard": false,
+  "requires_ctri_registration": false,
+  "min_faq_india_context_ratio": 0.5,
+  "required_regulatory_compliance_keys": [
+    "indianDrugsCosmetics"
+  ],
+  "min_external_citation_types": 2,
+  "min_vernacular_alt_names": 2,
+  "min_vernacular_faq_questions": 2,
+  "isSimilarTo_forbidden_brands": [
+    "aqualogica",
+    "thedermaco",
+    "the derma co",
+    "dr sheths",
+    "dr. sheth",
+    "dr sheth",
+    "mamaearth",
+    "bblunt",
+    "honasa"
+  ],
+  "forbidden_placeholder_patterns": [
+    "example.com",
+    "placeholder",
+    "itm1234567",
+    "/p/1234",
+    "/dp/1234"
+  ],
+  "requires_safety_profile_filled": true,
+  "requires_stability_info_filled": true,
+  "requires_problem_graph_clinical_outcome": true,
+  "requires_problem_graph_user_pain_point": true,
+  "graph_required_types": [
+    "Product",
+    "FAQPage"
+  ],
+  "structural_weight": 0.6,
+  "llm_quality_weight": 0.4,
+  "pass_threshold": 9.0
+}
